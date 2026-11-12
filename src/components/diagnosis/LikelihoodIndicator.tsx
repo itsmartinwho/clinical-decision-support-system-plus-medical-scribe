@@ -6,7 +6,8 @@ import { cn } from '@/lib/utils';
 import { getLikelihoodCategory, LikelihoodCategory } from '@/lib/likelihood';
 
 interface LikelihoodIndicatorProps {
-  probabilityDecimal: number;
+  probabilityDecimal?: number;
+  labelOverride?: string;
   size?: 'sm' | 'md' | 'lg';
   showPercentage?: boolean;
   showProgressBar?: boolean;
@@ -15,22 +16,28 @@ interface LikelihoodIndicatorProps {
 
 export default function LikelihoodIndicator({
   probabilityDecimal,
+  labelOverride,
   size = 'md',
   showPercentage = true,
   showProgressBar = true,
   className = '',
 }: LikelihoodIndicatorProps) {
-  const category = getLikelihoodCategory(probabilityDecimal);
+  const safeProbability =
+    typeof probabilityDecimal === 'number' && Number.isFinite(probabilityDecimal)
+      ? probabilityDecimal
+      : 0;
+  const category = getLikelihoodCategory(safeProbability);
+  const displayCategory = labelOverride || category;
 
-  const getLikelihoodColor = (category: LikelihoodCategory) => {
-    const categoryLower = category.toLowerCase();
+  const getLikelihoodColor = (cat: string) => {
+    const categoryLower = cat.toLowerCase();
     if (categoryLower === 'high' || categoryLower === 'certain') {
       return {
         badge: 'destructive' as const,
         bar: 'bg-critical',
         text: 'text-critical',
       };
-    } else if (categoryLower === 'moderate') {
+    } else if (categoryLower === 'moderate' || categoryLower === 'medium') {
       return {
         badge: 'default' as const,
         bar: 'bg-flag',
@@ -71,7 +78,7 @@ export default function LikelihoodIndicator({
     }
   };
 
-  const colors = getLikelihoodColor(category);
+  const colors = getLikelihoodColor(displayCategory);
   const sizeClasses = getSizeClasses(size);
 
   return (
@@ -79,11 +86,11 @@ export default function LikelihoodIndicator({
       {/* Badge with likelihood */}
       <div className="flex items-center justify-between">
         <Badge variant={colors.badge} className={sizeClasses.badge}>
-          {category}
+          {displayCategory}
         </Badge>
         {showPercentage && (
-          <span className={cn(sizeClasses.text, 'font-medium', colors.text)}>
-            {probabilityDecimal.toFixed(0)}%
+          <span className={cn(sizeClasses.text, 'font-medium tabular-nums', colors.text)}>
+            {safeProbability.toFixed(0)}%
           </span>
         )}
       </div>
@@ -93,7 +100,7 @@ export default function LikelihoodIndicator({
         <div className={cn('relative w-full rounded-full bg-primary/20 overflow-hidden', sizeClasses.progress)}>
           <div 
             className={cn('h-full transition-all rounded-full', colors.bar)}
-            style={{ width: `${Math.min(100, Math.max(0, probabilityDecimal))}%` }}
+            style={{ width: `${Math.min(100, Math.max(0, safeProbability))}%` }}
           />
         </div>
       )}

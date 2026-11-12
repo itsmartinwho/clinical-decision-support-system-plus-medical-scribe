@@ -47,7 +47,7 @@ def mock_llm_client():
                 "sources_used": ["source1", "source2"]
             }
         return {}
-    client.query = query_side_effect
+    client.query = AsyncMock(side_effect=query_side_effect)
     return client
 
 @pytest.fixture
@@ -63,7 +63,7 @@ def mock_guideline_client():
                 relevance_score=0.9
             ).model_dump()
         ]
-    client.search = search_side_effect
+    client.search = AsyncMock(side_effect=search_side_effect)
     return client
 
 @pytest.fixture
@@ -80,7 +80,7 @@ def mock_clinical_trial_client():
                 eligibility="Mock eligibility criteria"
             ).model_dump()
         ]
-    client.search = search_side_effect
+    client.search = AsyncMock(side_effect=search_side_effect)
     return client
 
 @pytest.fixture

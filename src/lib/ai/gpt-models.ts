@@ -15,6 +15,9 @@ import {
 
 // Export individual model types for easy import
 export const GPT_6_ASTRA = AIModelType.GPT_6_ASTRA;
+export const GPT_6_1_SOL = AIModelType.GPT_6_1_SOL;
+export const GPT_6_1_TERRA = AIModelType.GPT_6_1_TERRA;
+export const TYPESAFE_SYSTEM_ONE_MODEL = 'jev-latest';
 
 // Real-time alerts. Astra at low effort; if its passes lag behind the
 // consultation, gpt-6-luna (reasoning effort none) is the faster one to try.
@@ -232,20 +235,28 @@ export class OpenAIClient {
       }
 
       const { alerts } = schema.parse(JSON.parse(response.output_text));
+      const candidateAlerts: AIAlertResult[] = alerts
+        .filter(alert => alert.confidence >= threshold && alert.confidence <= 1)
+        .slice(0, maxAlerts)
+        .map((alert): AIAlertResult => ({
+          type: alert.type,
+          severity: alert.severity,
+          title: alert.title,
+          message: alert.message,
+          suggestion: alert.suggestion ?? undefined,
+          confidence: alert.confidence,
+          reasoning: alert.reasoning
+        }));
+
+      const calibratedAlerts = await calibrateAlertsWithSystemOne(
+        candidateAlerts,
+        request.context,
+        threshold
+      );
+
       return {
         success: true,
-        alerts: alerts
-          .filter(alert => alert.confidence >= threshold && alert.confidence <= 1)
-          .slice(0, maxAlerts)
-          .map((alert): AIAlertResult => ({
-            type: alert.type,
-            severity: alert.severity,
-            title: alert.title,
-            message: alert.message,
-            suggestion: alert.suggestion ?? undefined,
-            confidence: alert.confidence,
-            reasoning: alert.reasoning
-          })),
+        alerts: calibratedAlerts,
         processingTime: Date.now() - startedAt,
         tokensUsed: {
           prompt: response.usage?.input_tokens ?? 0,
@@ -261,4 +272,93 @@ export class OpenAIClient {
   }
 }
 
-export type AvailableModel = typeof AVAILABLE_MODELS[number]; 
+export type AvailableModel = typeof AVAILABLE_MODELS[number];
+
+/**
+ * Optional TypeSafe System One (/v1/systemone, jev-latest / jev-1.14.0) calibration pass.
+ * When TYPESAFE_API_KEY is present in the server environment, scores each candidate
+ * clinical alert against a fast rubric (actionability 1-5 and noul alert-fatigue gate)
+ * and blends the expected score into the alert confidence. When TYPESAFE_API_KEY is
+ * absent (including on the zero-spend public demo and unit tests), returns the alerts
+ * untouched without making any network request.
+ */
+export async function calibrateAlertsWithSystemOne(
+  alerts: AIAlertResult[],
+  context: AIProcessingContext,
+  threshold: number
+): Promise<AIAlertResult[]> {
+  const apiKey = process.env.TYPESAFE_API_KEY;
+  if (!apiKey || alerts.length === 0) {
+    return alerts;
+  }
+
+  const calibrated: AIAlertResult[] = [];
+  for (const alert of alerts) {
+    try {
+      const response = await fetch('https://api.typesafe.ai/v1/systemone', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          model: process.env.TYPESAFE_MODEL || TYPESAFE_SYSTEM_ONE_MODEL,
+          state: {
+            patient_conditions: context.patientData.conditions,
+            patient_medications: context.patientData.medications,
+            transcript_segment: context.transcript.segment || context.transcript.full.slice(-800),
+            candidate_alert: {
+              type: alert.type,
+              severity: alert.severity,
+              title: alert.title,
+              message: alert.message,
+              suggestion: alert.suggestion
+            }
+          },
+          outputs: {
+            surface_now: {
+              type: 'noul',
+              prompt:
+                'Should this clinical alert interrupt or surface to the clinician right now based on specific patient evidence rather than generic boilerplate?'
+            },
+            actionability: {
+              type: 'score',
+              prompt:
+                'Rate how clinically actionable and patient-specific this alert is (1 = generic noise, 5 = critical patient-specific intervention).',
+              min: 1,
+              max: 5
+            }
+          }
+        })
+      });
+
+      if (!response.ok) {
+        calibrated.push(alert);
+        continue;
+      }
+
+      const data = await response.json();
+      const surfaceDecision = data?.outputs?.surface_now?.decision;
+      const expectedScore = data?.outputs?.actionability?.expected;
+      if (surfaceDecision === 'no') {
+        continue;
+      }
+      if (typeof expectedScore === 'number') {
+        const normalizedJevConfidence = Math.max(0, Math.min(1, (expectedScore - 1) / 4));
+        const blendedConfidence = Number(((alert.confidence * 0.7) + (normalizedJevConfidence * 0.3)).toFixed(2));
+        if (blendedConfidence >= threshold) {
+          calibrated.push({
+            ...alert,
+            confidence: blendedConfidence
+          });
+        }
+      } else {
+        calibrated.push(alert);
+      }
+    } catch {
+      calibrated.push(alert);
+    }
+  }
+
+  return calibrated;
+}

@@ -638,6 +638,7 @@ export default function ConsultationPanel({
 
   const handleTranscriptChange = useCallback((newText: string) => {
     setTranscriptText(newText);
+    setTranscriptMode('edit');
     if (isPaused) {
       setEditedWhilePaused(true);
     }
@@ -984,6 +985,7 @@ export default function ConsultationPanel({
     try {
       const newEncounter = await supabaseDataService.createNewEncounter(patient.id, {});
       setEncounter(newEncounter);
+      setStarted(true);
       onConsultationCreated?.(newEncounter);
     } catch (error) {
       toast({ title: "Error", description: `Failed to create consultation: ${error instanceof Error ? error.message : 'Unknown error'}`, variant: "destructive" });
@@ -1400,7 +1402,7 @@ export default function ConsultationPanel({
     if (!userHasScrolledUpRef.current) {
       // Use rAF for smoother feel; smooth behaviour emulates gentle scroll
       requestAnimationFrame(() => {
-        el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+        el.scrollTo?.({ top: el.scrollHeight, behavior: 'smooth' });
       });
     }
   }, [transcriptText]);
@@ -1504,7 +1506,7 @@ export default function ConsultationPanel({
                           </div>
                         </div>
                         <div className="relative flex-1 min-h-0 overflow-hidden">
-                          {isDemoMode || isTranscribing || transcriptMode === 'conversation' ? (
+                          {isDemoMode || isTranscribing || (transcriptMode === 'conversation' && Boolean(transcriptText.trim())) ? (
                             <TranscriptView
                               className="h-full max-h-[min(58vh,40rem)] pb-16"
                               transcript={transcriptText}

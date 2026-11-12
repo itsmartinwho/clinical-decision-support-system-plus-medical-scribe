@@ -6,6 +6,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 
 import { Users, CaretLeft as ChevronLeft } from '@phosphor-icons/react';
 import { Toaster } from "@/components/ui/sonner";
+import { toast } from "sonner";
 
 import { supabaseDataService } from "@/lib/supabaseDataService";
 import type { Patient, ComplexCaseAlert } from "@/lib/types";
@@ -129,9 +130,19 @@ function ForesightApp() {
         <ContentSurface>
           <PageHeader title="Post Consultation Alerts" />
           <AlertDashboard 
-            onAlertAction={(alertId, action) => {
-              console.log(`Alert ${alertId} ${action}ed`);
-              // TODO: Handle alert actions
+            onAlertAction={(alertId, action, alert) => {
+              if (action === 'accept') {
+                toast.success(alert?.title ? `Accepted: ${alert.title}` : 'Alert accepted');
+                const targetPatient =
+                  alert?.patientId && alert.patientId !== 'demo-patient'
+                    ? alert.patientId
+                    : supabaseDataService.getAllPatients()[0]?.id;
+                if (targetPatient) {
+                  router.push(`/patients/${targetPatient}?tab=diagnosis`);
+                }
+              } else {
+                toast(alert?.title ? `Dismissed: ${alert.title}` : 'Alert dismissed');
+              }
             }}
           />
         </ContentSurface>
@@ -155,63 +166,32 @@ function ForesightApp() {
   );
 }
 
-// Simple debug component to test demo context - optimized for performance and reduced logging
+// Expose demo reset helpers on window without noisy console spam
 function DemoDebugComponent() {
-  const { hasDemoRun, isDemoModalOpen, demoStage } = useDemo();
-  const lastLoggedState = useRef<string>('');
-  
-  // Only log on initial load and significant demo state changes
+  useDemo();
+
   useEffect(() => {
-    const currentState = JSON.stringify({ hasDemoRun, isDemoModalOpen, demoStage });
-    
-    // Only log if state actually changed and debounce logging
-    if (currentState !== lastLoggedState.current) {
-      const logTimeout = setTimeout(() => {
-        if (process.env.NODE_ENV === 'development') {
-          console.log('DemoDebugComponent - Demo state changed:', { hasDemoRun, isDemoModalOpen, demoStage });
-          lastLoggedState.current = currentState;
-        }
-      }, 200); // Increased debounce delay
-      
-      return () => clearTimeout(logTimeout);
-    }
-    
-    // Expose reset function globally for testing - only on initial load
-    if (typeof window !== 'undefined' && !window.hasOwnProperty('resetDemo')) {
-      // Simple reset function
-      (window as any).resetDemo = function() {
+    if (typeof window !== 'undefined' && !Object.prototype.hasOwnProperty.call(window, 'resetDemo')) {
+      (window as any).resetDemo = function () {
         try {
-          console.log('Resetting demo state...');
           localStorage.removeItem('hasDemoRun_v3');
-          console.log('Demo state cleared. Reloading page...');
           window.location.reload();
         } catch (error) {
           console.error('Error resetting demo:', error);
         }
       };
-      
-      // Alternative reset function
-      (window as any).forceShowDemo = function() {
+
+      (window as any).forceShowDemo = function () {
         try {
-          console.log('Forcing demo to show...');
           localStorage.clear();
-          console.log('All localStorage cleared. Reloading page...');
           window.location.reload();
         } catch (error) {
           console.error('Error forcing demo:', error);
         }
       };
-      
-      // Simple manual reset instructions - only log once
-      if (process.env.NODE_ENV === 'development') {
-        console.log('=== DEMO RESET INSTRUCTIONS ===');
-        console.log('1. Type: resetDemo()');
-        console.log('2. Or type: forceShowDemo()');
-        console.log('3. Or manually: localStorage.removeItem("hasDemoRun_v3"); location.reload();');
-      }
     }
-  }, [hasDemoRun, isDemoModalOpen, demoStage]);
-  
+  }, []);
+
   return null;
 }
 

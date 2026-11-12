@@ -9,7 +9,9 @@
 // Responses API and Chat Completions, structured outputs, and Code Interpreter
 // (the advisor's charts). It always reasons (effort low to max, no temperature).
 export enum AIModelType {
-  GPT_6_ASTRA = 'gpt-6-astra'
+  GPT_6_ASTRA = 'gpt-6-astra',
+  GPT_6_1_SOL = 'gpt-6.1-sol',
+  GPT_6_1_TERRA = 'gpt-6.1-terra'
 }
 
 export interface AIModelConfig {
@@ -222,6 +224,33 @@ export const AI_MODEL_CONFIGS: Record<AIModelType, AIModelConfig> = {
       AIModelCapability.FUNCTION_CALLING
     ],
     description: "OpenAI's most capable model, for every feature of the app"
+  },
+  [AIModelType.GPT_6_1_SOL]: {
+    name: 'gpt-6.1-sol',
+    displayName: 'GPT-6.1 Sol',
+    maxTokens: 1050000,
+    costPer1000Tokens: 8,
+    capabilities: [
+      AIModelCapability.TEXT_GENERATION,
+      AIModelCapability.REASONING,
+      AIModelCapability.CODE_GENERATION,
+      AIModelCapability.MULTIMODAL,
+      AIModelCapability.FUNCTION_CALLING
+    ],
+    description: 'High-precision frontier reasoning model for post-consultation clinical synthesis'
+  },
+  [AIModelType.GPT_6_1_TERRA]: {
+    name: 'gpt-6.1-terra',
+    displayName: 'GPT-6.1 Terra',
+    maxTokens: 1050000,
+    costPer1000Tokens: 3,
+    capabilities: [
+      AIModelCapability.TEXT_GENERATION,
+      AIModelCapability.REASONING,
+      AIModelCapability.MULTIMODAL,
+      AIModelCapability.FUNCTION_CALLING
+    ],
+    description: 'Low-latency reasoning model for real-time consultation alert passes'
   }
 };
 

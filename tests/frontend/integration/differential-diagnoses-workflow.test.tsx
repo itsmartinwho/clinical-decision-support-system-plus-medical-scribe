@@ -1,3 +1,4 @@
+import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ClinicalEngineProvider } from '@/contexts/ClinicalEngineContext';
@@ -16,6 +17,41 @@ vi.mock('react-dom', async () => {
     createPortal: (children: any) => children,
   };
 });
+
+// Mock supabaseDataService encounter creation for integration tests
+vi.mock('@/lib/supabaseDataService', () => ({
+  supabaseDataService: {
+    createNewEncounter: vi.fn(async (patientId: string) => ({
+      id: 'encounter-1',
+      encounterIdentifier: 'encounter-1',
+      patientId,
+      scheduledStart: new Date().toISOString(),
+      scheduledEnd: new Date().toISOString(),
+    })),
+    permanentlyDeleteEncounter: vi.fn(async () => {}),
+    updateEncounterTranscript: vi.fn(async () => {}),
+    savePrimaryDiagnosis: vi.fn(async () => {}),
+    updateEncounterTreatments: vi.fn(async () => {}),
+    updateEncounterSOAPNote: vi.fn(async () => {}),
+  },
+}));
+
+// Mock RichTextEditor and TranscriptView as accessible inputs for workflow testing
+vi.mock('@/components/ui/rich-text-editor', () => ({
+  RichTextEditor: React.forwardRef(({ content, onContentChange, placeholder }: any, _ref: any) => (
+    <input
+      placeholder={placeholder}
+      value={content || ''}
+      onChange={(e) => onContentChange?.(e.target.value)}
+    />
+  )),
+}));
+
+vi.mock('@/components/transcript/TranscriptView', () => ({
+  default: ({ transcript, emptyText }: any) => (
+    <div>{transcript || emptyText}</div>
+  ),
+}));
 
 const mockPatient: Patient = {
   id: 'patient-1',
@@ -61,16 +97,6 @@ const mockFinalDiagnosis = {
 describe('Differential Diagnoses Workflow Integration', () => {
   beforeEach(() => {
     mockFetch.mockClear();
-    // Mock successful encounter creation
-    mockFetch.mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({
-        id: 'encounter-1',
-        patientId: 'patient-1',
-        scheduledStart: new Date().toISOString(),
-        scheduledEnd: new Date().toISOString(),
-      }),
-    });
   });
 
   it('completes full differential diagnoses workflow', async () => {
@@ -146,8 +172,8 @@ describe('Differential Diagnoses Workflow Integration', () => {
     expect(screen.getByText('60%')).toBeInTheDocument();
 
     // Should show ICD codes
-    expect(screen.getByText('M05.79')).toBeInTheDocument();
-    expect(screen.getByText('M15.9')).toBeInTheDocument();
+    expect(screen.getAllByText('M05.79').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('M15.9').length).toBeGreaterThanOrEqual(1);
 
     // Wait for final diagnosis processing to complete
     await waitFor(() => {

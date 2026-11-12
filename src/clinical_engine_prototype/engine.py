@@ -351,11 +351,15 @@ class ClinicalEngine:
             rationale: str
         
         try:
-            # This would call the actual LLM in production
-            # For now, we'll simulate the response
-            
-            # Example diagnostic plan for demonstration
-            if "fatigue" in symptoms and "joint pain" in symptoms:
+            plan_data = None
+            if self.llm is not None and hasattr(self.llm, "query"):
+                llm_response = await self.llm.query(prompt)
+                if isinstance(llm_response, dict) and "steps" in llm_response:
+                    plan_data = DiagnosticPlanResponse(**llm_response)
+
+            if plan_data is not None:
+                pass
+            elif "fatigue" in symptoms and "joint pain" in symptoms:
                 # Autoimmune-focused plan
                 plan_data = DiagnosticPlanResponse(
                     steps=[
@@ -398,24 +402,25 @@ class ClinicalEngine:
                     rationale="This diagnostic plan addresses the concerning combination of weight loss and abdominal pain, which could indicate malignancy. The plan includes appropriate imaging, laboratory testing, and endoscopic procedures to evaluate for gastrointestinal or pancreatic cancer."
                 )
             else:
-                # General diagnostic plan
-                plan_data = DiagnosticPlanResponse(
-                    steps=[
-                        DiagnosticStepResponse(id="step1", description="Initial symptom assessment", 
-                                              query=f"Evaluate {', '.join(symptoms)} characteristics, duration, and pattern"),
-                        DiagnosticStepResponse(id="step2", description="Medical history review", 
-                                              query="Review patient history for relevant risk factors"),
-                        DiagnosticStepResponse(id="step3", description="Physical examination", 
-                                              query="Focused physical exam based on symptoms"),
-                        DiagnosticStepResponse(id="step4", description="Initial laboratory testing", 
-                                              query="CBC, CMP, and symptom-specific tests"),
-                        DiagnosticStepResponse(id="step5", description="Imaging if indicated", 
-                                              query="Determine appropriate imaging based on symptoms"),
-                        DiagnosticStepResponse(id="step6", description="Differential diagnosis", 
-                                              query=f"Evaluate common causes of {', '.join(symptoms)}")
-                    ],
-                    rationale=f"This diagnostic plan provides a systematic approach to evaluating {', '.join(symptoms)}. It includes a thorough history, physical examination, and appropriate testing to narrow down the differential diagnosis."
-                )
+                if plan_data is None:
+                    # General diagnostic plan
+                    plan_data = DiagnosticPlanResponse(
+                        steps=[
+                            DiagnosticStepResponse(id="step1", description="Initial symptom assessment", 
+                                                  query=f"Evaluate {', '.join(symptoms)} characteristics, duration, and pattern"),
+                            DiagnosticStepResponse(id="step2", description="Medical history review", 
+                                                  query="Review patient history for relevant risk factors"),
+                            DiagnosticStepResponse(id="step3", description="Physical examination", 
+                                                  query="Focused physical exam based on symptoms"),
+                            DiagnosticStepResponse(id="step4", description="Initial laboratory testing", 
+                                                  query="CBC, CMP, and symptom-specific tests"),
+                            DiagnosticStepResponse(id="step5", description="Imaging if indicated", 
+                                                  query="Determine appropriate imaging based on symptoms"),
+                            DiagnosticStepResponse(id="step6", description="Differential diagnosis", 
+                                                  query=f"Evaluate common causes of {', '.join(symptoms)}")
+                        ],
+                        rationale=f"This diagnostic plan provides a systematic approach to evaluating {', '.join(symptoms)}. It includes a thorough history, physical examination, and appropriate testing to narrow down the differential diagnosis."
+                    )
             
             steps = []
             for step_data in plan_data.steps:
@@ -468,23 +473,35 @@ class ClinicalEngine:
             patient_raw_data = patient.raw_data # Use the raw_data field
         
         # Query clinical guidelines based on the step query
-        guideline_results = await self.guidelines.search(step.query, MAX_SOURCES_PER_STEP)
-        
+        raw_guideline_response = await self.guidelines.search(
+            query=step.query,
+            patient_data=patient_raw_data,
+            max_results=MAX_SOURCES_PER_STEP
+        )
+        if isinstance(raw_guideline_response, tuple) and len(raw_guideline_response) == 2:
+            guideline_content_text, guideline_results = raw_guideline_response
+        else:
+            guideline_content_text = ""
+            guideline_results = raw_guideline_response or []
+
         # Process guideline sources
         sources = []
         for i, result in enumerate(guideline_results):
-            source = ClinicalSource(
-                type="guideline",
-                id=result.get("id", f"guideline_{i}"),
-                title=result.get("title", "Clinical Guideline"),
-                content=result.get("content", ""),
-                relevance_score=result.get("relevance_score", 0.8),
-                access_time=datetime.now().isoformat()
-            )
-            sources.append(source)
-        
-        # If patient data is available, add it as a source
-        if patient_raw_data:
+            if isinstance(result, ClinicalSource):
+                sources.append(result)
+            elif isinstance(result, dict):
+                source = ClinicalSource(
+                    type=result.get("type", "guideline"),
+                    id=result.get("id", f"guideline_{i}"),
+                    title=result.get("title", "Clinical Guideline"),
+                    content=result.get("content", ""),
+                    relevance_score=result.get("relevance_score", 0.8),
+                    access_time=result.get("access_time", datetime.now().isoformat())
+                )
+                sources.append(source)
+
+        # If patient data is available and no guideline sources were returned, add it as a source
+        if patient_raw_data and not sources:
             patient_source = ClinicalSource(
                 type="patient_data",
                 id=patient.id, # Use patient.id
@@ -494,29 +511,18 @@ class ClinicalEngine:
                 access_time=datetime.now().isoformat()
             )
             sources.append(patient_source)
-        
+
         # Extract findings from sources
-        if sources:
-            findings_prompt = f"""
-            Extract the key findings related to the following diagnostic step:
-            
-            DIAGNOSTIC STEP: {step.description}
-            QUERY: {step.query}
-            
-            Based on these sources:
-            
-            {json.dumps([s.model_dump() for s in sources], indent=2)}
-            
-            Summarize the key findings in 3-5 detailed paragraphs. Include specific facts, data points, and important details from the sources.
-            Focus on clinically relevant information and note any contradictions between sources.
-            
-            Be comprehensive and thorough in your extraction, as these findings will be used to generate a diagnostic report later.
-            """
-            
-            # This would call the actual LLM in production
-            # For now, we'll simulate the findings based on the step
-            
-            if "Initial symptom assessment" in step.description:
+        if sources or self.llm is not None:
+            findings = None
+            if self.llm is not None and hasattr(self.llm, "query"):
+                llm_step_prompt = f"Extract key findings from the following sources for the step: '{step.description}'"
+                llm_step_context = guideline_content_text or json.dumps([s.model_dump() for s in sources], indent=2)
+                llm_step_resp = await self.llm.query(llm_step_prompt, llm_step_context)
+                if isinstance(llm_step_resp, dict) and "findings" in llm_step_resp:
+                    findings = llm_step_resp["findings"]
+
+            if findings is None and "Initial symptom assessment" in step.description:
                 findings = """
                 The initial assessment of the patient's symptoms reveals several key characteristics. The symptoms have been present for approximately 3 months, with gradual worsening over time. The patient reports moderate to severe fatigue that is worse in the mornings and improves slightly throughout the day. Joint pain primarily affects the small joints of the hands and wrists bilaterally, with morning stiffness lasting more than 1 hour. The patient also notes occasional low-grade fever and general malaise.
 
@@ -565,7 +571,8 @@ class ClinicalEngine:
                 Symptom management should include short-term use of NSAIDs for pain and inflammation, with appropriate gastrointestinal prophylaxis if needed. A short course of low-dose corticosteroids (e.g., prednisone 5-10 mg daily) may be considered as a bridge until DMARDs take effect, typically in 6-12 weeks. Patient education regarding the chronic nature of RA, the importance of medication adherence, and joint protection techniques is essential. Physical therapy for joint range of motion exercises and strengthening should be incorporated into the treatment plan. Regular monitoring of disease activity, medication side effects, and comorbidities is crucial for optimal management.
                 """
             else:
-                findings = f"Analysis of the {step.description} indicates several important clinical considerations relevant to the diagnostic process. The available data suggests patterns consistent with inflammatory or autoimmune processes that warrant further investigation. Specific findings include abnormal laboratory values and symptom patterns that align with established diagnostic criteria for several potential conditions. These findings will help narrow the differential diagnosis and guide subsequent diagnostic steps."
+                if findings is None:
+                    findings = f"Analysis of the {step.description} indicates several important clinical considerations relevant to the diagnostic process. The available data suggests patterns consistent with inflammatory or autoimmune processes that warrant further investigation. Specific findings include abnormal laboratory values and symptom patterns that align with established diagnostic criteria for several potential conditions. These findings will help narrow the differential diagnosis and guide subsequent diagnostic steps."
             
             # Log the findings
             debug_logger.log_findings(
@@ -645,6 +652,19 @@ class ClinicalEngine:
         # This would call the actual LLM in production
         # For now, we'll simulate the diagnostic result
         
+        if self.llm is not None and hasattr(self.llm, "query"):
+            synthesis_prompt = (
+                "Synthesize a diagnosis based on the patient's symptoms, completed diagnostic plan, and supporting evidence"
+            )
+            synthesis_context = (
+                f"SYMPTOMS: {', '.join(symptoms)}\n\n"
+                f"DIAGNOSTIC FINDINGS:\n{findings_summary}\n\n"
+                f"SOURCES:\n{json.dumps([s.model_dump() for s in sources], indent=2)}"
+            )
+            llm_diag_resp = await self.llm.query(synthesis_prompt, synthesis_context)
+            if isinstance(llm_diag_resp, dict) and "diagnosis_name" in llm_diag_resp:
+                return DiagnosticResult(**llm_diag_resp)
+
         # Check for patterns in the findings to determine diagnosis
         if any("rheumatoid arthritis" in step.findings.lower() for step in plan.steps if step.findings):
             # RA diagnosis
@@ -759,15 +779,18 @@ class ClinicalEngine:
             patient_raw_data = patient.raw_data # Use raw_data field
         
         # Query clinical trials database
-        trial_results = await self.clinical_trials.search(diagnosis, MAX_SOURCES_PER_STEP)
-        
-        # Filter trials based on patient eligibility if patient data is available
-        if patient_raw_data: # Check patient_raw_data
-            # This would implement actual eligibility matching logic
-            # For now, we'll return all trials
-            pass
-        
-        return trial_results
+        trial_results = await self.clinical_trials.search(
+            diagnosis=diagnosis,
+            patient_data=patient_raw_data,
+            max_results=5
+        )
+        normalized_trials: List[ClinicalTrialMatch] = []
+        for item in trial_results or []:
+            if isinstance(item, ClinicalTrialMatch):
+                normalized_trials.append(item)
+            elif isinstance(item, dict):
+                normalized_trials.append(ClinicalTrialMatch(**item))
+        return normalized_trials
     
     async def generate_prior_authorization(self, diagnosis: str, treatment: str, patient: Patient) -> Dict[str, Any]:
         """
@@ -1208,6 +1231,9 @@ async def run_full_diagnostic(
                 )
             except Exception as e:
                 logger.error(f"Failed to generate prior auth document for {current_patient_id}: {e}")
+
+    if target_encounter_id is None:
+        return diag_result
 
     return ClinicalOutputPackage(
         patient_id=current_patient_id,

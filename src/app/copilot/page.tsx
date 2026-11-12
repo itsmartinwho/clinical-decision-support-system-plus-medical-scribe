@@ -5,6 +5,9 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   Clock, 
@@ -21,6 +24,7 @@ import {
 import { checkForDrugInteractions, checkForMissingLabs } from '@/lib/copilotLogic';
 import { CopilotAlert } from '@/types/copilot';
 import { mockPatientData, mockDrugInteractions, mockLabRequirements } from '@/data/mockCopilotData';
+import CopilotDisplay from '@/components/copilot/CopilotDisplay';
 
 // New unified components
 import RealTimeAlertManager from '@/components/alerts/RealTimeAlertManager';
@@ -40,6 +44,8 @@ export default function CopilotPage() {
   // Legacy state for backward compatibility
   const [legacyAlerts, setLegacyAlerts] = useState<CopilotAlert[]>([]);
   const [legacyLoading, setLegacyLoading] = useState(false);
+  const [newDrugName, setNewDrugName] = useState('');
+  const [selectedLabContext, setSelectedLabContext] = useState('');
 
   // New unified system state
   const [isInConsultation, setIsInConsultation] = useState(false);
@@ -108,14 +114,16 @@ export default function CopilotPage() {
 
   // Legacy copilot functionality for testing
   const handleCheckDrugInteractions = () => {
+    const trimmedDrug = newDrugName.trim();
+    if (!trimmedDrug) return;
     setLegacyLoading(true);
     try {
       const alerts = checkForDrugInteractions(
         mockPatientData.currentMedications,
-        'Warfarin', // Test drug
+        trimmedDrug,
         mockDrugInteractions
       );
-      setLegacyAlerts(alerts);
+      setLegacyAlerts(prev => [...prev, ...alerts]);
     } catch (error) {
       console.error('Drug interaction check failed:', error);
     } finally {
@@ -124,19 +132,24 @@ export default function CopilotPage() {
   };
 
   const handleCheckLabResults = () => {
+    if (!selectedLabContext) return;
     setLegacyLoading(true);
     try {
       const alerts = checkForMissingLabs(
         mockPatientData.labResults,
-        'fatigue', // Test consultation context
+        selectedLabContext,
         mockLabRequirements
       );
-      setLegacyAlerts(alerts);
+      setLegacyAlerts(prev => [...prev, ...alerts]);
     } catch (error) {
       console.error('Lab results check failed:', error);
     } finally {
       setLegacyLoading(false);
     }
+  };
+
+  const handleClearLegacyAlerts = () => {
+    setLegacyAlerts([]);
   };
 
   return (
@@ -145,12 +158,94 @@ export default function CopilotPage() {
       <div className="text-center space-y-2">
         <h1 className="text-3xl font-bold text-ink flex items-center justify-center gap-2">
           <Bot className="h-8 w-8 text-info" />
-          Medical Co-pilot Testing Environment
+          Tool C: Medical Co-pilot
         </h1>
         <p className="text-ink-2">
-          Real-time AI-powered medical assistance during consultations
+          Real-time assistance during consultations.
         </p>
       </div>
+
+      {/* Patient Snapshot & Deterministic Check Sandbox */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <Card>
+          <CardHeader>
+            <CardTitle>Patient Snapshot</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3 text-sm">
+            <div>
+              <span className="font-medium text-ink">Name: </span>
+              <span className="text-ink-2">{mockPatientData.name}</span>
+            </div>
+            <div>
+              <span className="font-medium text-ink">Active Medications:</span>
+              <ul className="mt-1 list-disc list-inside text-ink-2">
+                {mockPatientData.currentMedications.map((med) => (
+                  <li key={med.id}>
+                    {med.name} ({med.dosage})
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div>
+              <span className="font-medium text-ink">Conditions:</span>
+              <ul className="mt-1 list-disc list-inside text-ink-2">
+                {mockPatientData.conditions.map((cond) => (
+                  <li key={cond.id}>{cond.name}</li>
+                ))}
+              </ul>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Deterministic Rule Checks</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="drug-input">Check New Drug Interaction:</Label>
+              <div className="flex gap-2">
+                <Input
+                  id="drug-input"
+                  placeholder="Enter new drug name (e.g., Spironolactone)"
+                  value={newDrugName}
+                  onChange={(e) => setNewDrugName(e.target.value)}
+                />
+                <Button onClick={handleCheckDrugInteractions} disabled={legacyLoading} variant="outline">
+                  Check Interactions
+                </Button>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="lab-context-select">Check Missing Labs for Context:</Label>
+              <div className="flex gap-2">
+                <Select value={selectedLabContext} onValueChange={setSelectedLabContext}>
+                  <SelectTrigger id="lab-context-select" aria-label="Check Missing Labs for Context:">
+                    <SelectValue placeholder="Select consultation context" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="fatigue">Fatigue/General Checkup</SelectItem>
+                    <SelectItem value="diabetes_management">Diabetes Management</SelectItem>
+                    <SelectItem value="hypertension_check">Hypertension Check</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Button onClick={handleCheckLabResults} disabled={legacyLoading} variant="outline">
+                  Check Missing Labs
+                </Button>
+              </div>
+            </div>
+
+            <div className="pt-1">
+              <Button onClick={handleClearLegacyAlerts} variant="ghost" size="sm">
+                Clear All Alerts
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      <CopilotDisplay alerts={legacyAlerts} />
 
       {/* Consultation Control */}
       <Card className="border-2 border-dashed border-info/30">

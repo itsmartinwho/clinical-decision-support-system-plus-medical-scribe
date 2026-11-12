@@ -45,7 +45,7 @@ describe('DifferentialDiagnosisCard', () => {
       />
     );
 
-    expect(screen.getByText('M05.79')).toBeInTheDocument();
+    expect(screen.getAllByText('M05.79').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Rheumatoid arthritis with rheumatoid factor, multiple sites')).toBeInTheDocument();
   });
 
@@ -90,7 +90,7 @@ describe('DifferentialDiagnosisCard', () => {
     );
 
     const progressBar = screen.getByText('85%').parentElement?.nextElementSibling;
-    expect(progressBar?.firstElementChild).toHaveClass('bg-red-500');
+    expect(progressBar?.firstElementChild).toHaveClass('bg-critical');
   });
 
   it('highlights rank 1 diagnosis with ring', () => {

@@ -36,6 +36,11 @@ export const AlertList: React.FC<AlertListProps> = ({
   showFilters = true,
   compact = false
 }) => {
+  const [expandedIds, setExpandedIds] = React.useState<Record<string, boolean>>({});
+
+  const toggleDetails = (alertId: string) => {
+    setExpandedIds(prev => ({ ...prev, [alertId]: !prev[alertId] }));
+  };
   // Get icon for alert type
   const getAlertTypeIcon = (type: AlertType) => {
     switch (type) {
@@ -190,7 +195,7 @@ export const AlertList: React.FC<AlertListProps> = ({
                           )}
 
                           {/* Metadata */}
-                          <div className="flex items-center space-x-4 text-xs text-muted-foreground">
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground tabular-nums">
                             <div className="flex items-center space-x-1">
                               <Clock className="h-3 w-3" />
                               <span>{new Date(alert.createdAt).toLocaleString()}</span>
@@ -208,29 +213,39 @@ export const AlertList: React.FC<AlertListProps> = ({
                               <span className="text-info font-medium">Post-consultation</span>
                             )}
                           </div>
+
+                          {/* Expandable Clinical Reasoning Panel */}
+                          {alert.sourceReasoning && expandedIds[alert.id] && (
+                            <div className="mt-3 rounded-md border border-hairline bg-well/60 p-3 text-xs text-ink-2 space-y-1">
+                              <p className="font-medium text-ink">Clinical Reasoning &amp; Evidence</p>
+                              <p className="leading-relaxed">{alert.sourceReasoning}</p>
+                            </div>
+                          )}
                         </div>
                       </div>
 
                       {/* Action Buttons */}
-                      <div className="mt-3 flex space-x-2">
+                      <div className="mt-3 flex flex-wrap gap-2">
                         <button
+                          type="button"
                           onClick={() => handleAccept(alert)}
                           className={`inline-flex items-center px-3 py-1.5 text-xs font-medium rounded-md border transition-colors ${
                             alert.severity === AlertSeverity.CRITICAL
-                              ? 'bg-critical text-white border-critical-line hover:bg-critical'
+                              ? 'bg-critical text-white border-critical-line hover:bg-critical/90'
                               : alert.severity === AlertSeverity.WARNING
-                              ? 'bg-flag text-white border-flag-line hover:bg-flag'
-                              : 'bg-info text-white border-info/30 hover:bg-info'
+                              ? 'bg-flag text-white border-flag-line hover:bg-flag/90'
+                              : 'bg-info text-white border-info/30 hover:bg-info/90'
                           }`}
                         >
                           <CheckCircle className="h-3 w-3 mr-1" />
-                          Accept & Navigate
+                          Accept &amp; Navigate
                           {alert.navigationTarget && (
                             <ExternalLink className="h-3 w-3 ml-1" />
                           )}
                         </button>
                         
                         <button
+                          type="button"
                           onClick={() => onDismiss?.(alert.id)}
                           className="inline-flex items-center px-3 py-1.5 text-xs font-medium text-ink bg-card border border-border rounded-md hover:bg-well/50 transition-colors"
                         >
@@ -238,14 +253,16 @@ export const AlertList: React.FC<AlertListProps> = ({
                           Dismiss
                         </button>
 
-                        {/* View Details Button (if needed) */}
                         {alert.sourceReasoning && (
                           <button
+                            type="button"
+                            onClick={() => toggleDetails(alert.id)}
+                            aria-expanded={Boolean(expandedIds[alert.id])}
                             className="inline-flex items-center px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-ink transition-colors"
-                            title="View AI reasoning"
+                            title="Toggle clinical reasoning details"
                           >
                             <Brain className="h-3 w-3 mr-1" />
-                            Details
+                            {expandedIds[alert.id] ? 'Hide Details' : 'Details'}
                           </button>
                         )}
                       </div>

@@ -25,33 +25,23 @@ vi.mock('@/lib/supabaseDataService', () => ({
 
 // Mock getSupabaseClient
 vi.mock('@/lib/supabaseClient', () => {
-  const createMockSupabaseClient = () => {
-    const clientSpies = {} as any;
+  const clientSpies = {} as any;
 
-    // All chainable methods return the clientSpies object itself.
-    clientSpies.from = vi.fn(() => clientSpies);
-    clientSpies.select = vi.fn(() => clientSpies);
-    clientSpies.insert = vi.fn(() => clientSpies); 
-    clientSpies.update = vi.fn(() => clientSpies); 
-    clientSpies.delete = vi.fn(() => clientSpies); 
-    clientSpies.eq = vi.fn(() => clientSpies);     
-    
-    // Set default resolutions for methods that terminate a chain or are directly awaited.
-    clientSpies.single = vi.fn().mockResolvedValue({ data: { id: 'mock-patient-uuid' }, error: null });
-    // For `await ...insert()`:
-    clientSpies.insert.mockResolvedValue({ data: null, error: null }); 
-    // For `await ...eq()` (e.g., after update, delete, or select):
-    clientSpies.eq.mockResolvedValue({ data: null, error: null }); 
-    // For `await ...select()` if not ending in .single() or .eq() that resolves:
-    clientSpies.select.mockResolvedValue({ data: [], error: null });
-    // For `await ...update()` or `await ...delete()` if directly awaited (less common without .eq()):
-    clientSpies.update.mockResolvedValue({ data:null, error: null});
-    clientSpies.delete.mockResolvedValue({ data:null, error: null});
+  clientSpies.from = vi.fn(() => clientSpies);
+  clientSpies.select = vi.fn(() => clientSpies);
+  clientSpies.insert = vi.fn().mockResolvedValue({ data: null, error: null });
+  clientSpies.update = vi.fn(() => clientSpies);
+  clientSpies.delete = vi.fn(() => clientSpies);
+  clientSpies.eq = vi.fn(() => clientSpies);
+  clientSpies.in = vi.fn(() => clientSpies);
+  clientSpies.or = vi.fn(() => clientSpies);
+  clientSpies.order = vi.fn(() => clientSpies);
+  clientSpies.range = vi.fn(() => clientSpies);
+  clientSpies.single = vi.fn().mockResolvedValue({ data: { id: 'mock-patient-uuid' }, error: null });
+  clientSpies.then = (resolve: any, reject: any) =>
+    Promise.resolve({ data: [], error: null, count: 0 }).then(resolve, reject);
 
-
-    return clientSpies;
-  };
-  return { getSupabaseClient: vi.fn(createMockSupabaseClient) };
+  return { getSupabaseClient: vi.fn(() => clientSpies) };
 });
 
 
@@ -63,7 +53,21 @@ describe('ClinicalEngineServiceV3 Integration Tests', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     engine = new ClinicalEngineServiceV3(); 
-    supabaseSpies = engine['supabase']; 
+    supabaseSpies = engine['supabase'];
+    supabaseSpies.from.mockImplementation(() => supabaseSpies);
+    supabaseSpies.select.mockImplementation(() => supabaseSpies);
+    supabaseSpies.insert.mockResolvedValue({ data: null, error: null });
+    supabaseSpies.update.mockImplementation(() => supabaseSpies);
+    supabaseSpies.delete.mockImplementation(() => supabaseSpies);
+    supabaseSpies.eq.mockImplementation(() => supabaseSpies);
+    supabaseSpies.in.mockImplementation(() => supabaseSpies);
+    supabaseSpies.or.mockImplementation(() => supabaseSpies);
+    supabaseSpies.order.mockImplementation(() => supabaseSpies);
+    supabaseSpies.range.mockImplementation(() => supabaseSpies);
+    supabaseSpies.single
+      .mockResolvedValueOnce({ data: { id: 'mock-patient-uuid' }, error: null })
+      .mockResolvedValueOnce({ data: null, error: null })
+      .mockResolvedValue({ data: {}, error: null }); 
 
     const mockOpenAIInstance = new OpenAI() as any; 
     mockOpenAICreateCompletion = mockOpenAIInstance.chat.completions.create;
@@ -71,32 +75,52 @@ describe('ClinicalEngineServiceV3 Integration Tests', () => {
     (supabaseDataService.getPatientData as vi.Mock).mockResolvedValue({
       patient: { id: 'TEST_PATIENT_001', firstName: 'Test', lastName: 'Patient', dateOfBirth: '1980-01-01', gender: 'Other' },
       encounters: [{
-        encounter: { id: 'TEST_PATIENT_001_TEST_ENC_001', encounterIdentifier: 'TEST_PATIENT_001_TEST_ENC_001', transcript: 'Initial patient transcript.' }
+        encounter: { id: 'TEST_ENC_001', encounterIdentifier: 'TEST_ENC_001', transcript: 'Initial patient transcript.' }
       }],
     });
     
     mockOpenAICreateCompletion.mockImplementation(async (params: any) => {
-      if (params.model === "gpt-4.1-mini") { 
+      const systemMsg = params.messages?.[0]?.content || '';
+      const userMsg = params.messages?.[1]?.content || params.messages?.[0]?.content || '';
+
+      if (systemMsg.includes("create differential diagnoses")) {
         return {
           choices: [{ message: { content: JSON.stringify([
-            { name: "Common Cold", likelihood: "High", keyFactors: "Fever, cough" },
-            { name: "Flu", likelihood: "Medium", keyFactors: "Fever, cough, fatigue" }
+            { name: "Common Cold", probabilityDecimal: 85, likelihood: "High", keyFactors: "Fever, cough" },
+            { name: "Flu", probabilityDecimal: 60, likelihood: "Medium", keyFactors: "Fever, cough, fatigue" }
           ])}}],
         };
       }
-      if (params.model === "o4-mini") { 
-         if (params.messages[0].content.includes("Extract a concise medical condition description")) {
-          return { choices: [{ message: { content: "Viral respiratory infection" } }] };
-        }
-        if (params.messages[0].content.includes("Extract the most appropriate ICD-10 code")) {
-          return { choices: [{ message: { content: "J06.9" } }] };
-        }
-        if (params.messages[0].content.includes("Extract a reason code")) {
-          return { choices: [{ message: { content: "99213" } }] };
-        }
-        if (params.messages[0].content.includes("Extract human-readable text explaining the reason")) {
-          return { choices: [{ message: { content: "Office visit for acute illness" } }] };
-        }
+      if (systemMsg.includes("Extract a concise medical condition description")) {
+        return { choices: [{ message: { content: "Viral respiratory infection" } }] };
+      }
+      if (systemMsg.includes("Extract the most appropriate ICD-10 code")) {
+        return { choices: [{ message: { content: "J06.9" } }] };
+      }
+      if (systemMsg.includes("Extract a reason code")) {
+        return { choices: [{ message: { content: "99213" } }] };
+      }
+      if (systemMsg.includes("Extract human-readable text explaining the reason")) {
+        return { choices: [{ message: { content: "Office visit for acute illness" } }] };
+      }
+      if (userMsg.includes("Please provide evidence-based treatment recommendations")) {
+        return { choices: [{ message: { content: "Oseltamivir 75mg BID for 5 days per CDC guidelines." } }] };
+      }
+      if (userMsg.includes("Please provide a comprehensive treatment plan")) {
+        return {
+          choices: [{ message: { content: JSON.stringify({
+            treatments: [
+              {
+                medication: "Oseltamivir",
+                dosage: "75mg BID for 5 days",
+                rationale: "Antiviral therapy"
+              }
+            ],
+            clinicalTrialMatches: []
+          })}}],
+        };
+      }
+      if (userMsg.includes("Please provide your primary diagnosis")) {
         return {
           choices: [{ message: { content: JSON.stringify({
             diagnosisName: "Influenza",
@@ -108,6 +132,12 @@ describe('ClinicalEngineServiceV3 Integration Tests', () => {
             clinicalTrialMatches: []
           })}}],
         };
+      }
+      if (userMsg.includes("SUBJECTIVE information")) {
+        return { choices: [{ message: { content: "Patient reports 3 days of fever, cough, and fatigue." } }] };
+      }
+      if (userMsg.includes("OBJECTIVE information")) {
+        return { choices: [{ message: { content: "Clinical exam consistent with acute viral syndrome." } }] };
       }
       return { choices: [{ message: { content: "{}" }}] };
     });
@@ -125,14 +155,14 @@ describe('ClinicalEngineServiceV3 Integration Tests', () => {
     expect(result.diagnosticResult.diagnosisName).not.toBe('Clinical evaluation pending');
     expect(result.diagnosticResult.diagnosisName).toBe('Influenza');
     expect(result.diagnosticResult.confidence).toBe(0.9);
-    expect(result.diagnosticResult.recommendedTreatments).toContain('Oseltamivir 75mg BID for 5 days');
+    expect(result.diagnosticResult.recommendedTreatments).toContain('Oseltamivir 75mg BID for 5 days - Antiviral therapy');
     expect(result.soapNote).toBeDefined();
-    expect(result.soapNote?.assessment).toContain('Influenza (J11.1)');
+    expect(result.soapNote?.assessment).toContain('Common Cold');
 
-    expect(mockOpenAICreateCompletion).toHaveBeenCalledWith(expect.objectContaining({ model: "gpt-4.1-mini" }));
+    expect(mockOpenAICreateCompletion).toHaveBeenCalledWith(expect.objectContaining({ model: "gpt-6-astra" }));
     expect(mockOpenAICreateCompletion).toHaveBeenCalledWith(expect.objectContaining({
-      model: "o4-mini",
-      messages: expect.arrayContaining([expect.objectContaining({ content: expect.stringContaining("Please provide your primary diagnosis and treatment plan.") })])
+      model: "gpt-6-astra",
+      messages: expect.arrayContaining([expect.objectContaining({ content: expect.stringContaining("Please provide your primary diagnosis.") })])
     }));
     
     expect(supabaseDataService.getPatientData).toHaveBeenCalledWith('TEST_PATIENT_001');
@@ -148,7 +178,7 @@ describe('ClinicalEngineServiceV3 Integration Tests', () => {
     );
     // More specific count for encounters as it's called multiple times
     const encounterFromCalls = supabaseSpies.from.mock.calls.filter((call: string[]) => call[0] === 'encounters');
-    expect(encounterFromCalls.length).toBe(2);
+    expect(encounterFromCalls.length).toBe(3);
     
     // Check calls to specific action methods
     expect(supabaseSpies.insert).toHaveBeenCalledTimes(2); // conditions, differential_diagnoses

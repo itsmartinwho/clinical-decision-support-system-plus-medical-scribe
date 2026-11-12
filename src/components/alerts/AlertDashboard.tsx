@@ -23,7 +23,7 @@ import {
 interface AlertDashboardProps {
   patientId?: string;
   consultationId?: string;
-  onAlertAction?: (alertId: string, action: string) => void;
+  onAlertAction?: (alertId: string, action: string, alert?: UnifiedAlert) => void;
 }
 
 interface AlertsByType {
@@ -115,7 +115,7 @@ export const AlertDashboard: React.FC<AlertDashboardProps> = ({
         suggestion: 'Consider switching to acetaminophen for pain management or monitor INR more frequently.',
         confidenceScore: 0.89,
         sourceReasoning: 'Based on known pharmacokinetic interactions between warfarin and NSAIDs affecting platelet function and warfarin metabolism.',
-        processingModel: 'gpt-o3',
+        processingModel: 'gpt-6-astra',
         createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(), // 2 hours ago
         updatedAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
         isRealTime: false,
@@ -136,7 +136,7 @@ export const AlertDashboard: React.FC<AlertDashboardProps> = ({
         suggestion: 'Order TSH, free T4, and free T3 to evaluate thyroid function.',
         confidenceScore: 0.75,
         sourceReasoning: 'Symptoms of fatigue, weight changes, and hair thinning are consistent with thyroid dysfunction.',
-        processingModel: 'gpt-o3',
+        processingModel: 'gpt-6-astra',
         createdAt: new Date(Date.now() - 1 * 60 * 60 * 1000).toISOString(), // 1 hour ago
         updatedAt: new Date(Date.now() - 1 * 60 * 60 * 1000).toISOString(),
         isRealTime: false,
@@ -157,7 +157,7 @@ export const AlertDashboard: React.FC<AlertDashboardProps> = ({
         suggestion: 'Consider cardiology referral and initiate statin therapy. Order ECG and echocardiogram.',
         confidenceScore: 0.94,
         sourceReasoning: 'Multiple established cardiovascular risk factors present with high predictive value for future events.',
-        processingModel: 'gpt-o3',
+        processingModel: 'gpt-6-astra',
         createdAt: new Date(Date.now() - 30 * 60 * 1000).toISOString(), // 30 minutes ago
         updatedAt: new Date(Date.now() - 30 * 60 * 1000).toISOString(),
         isRealTime: false,
@@ -178,7 +178,7 @@ export const AlertDashboard: React.FC<AlertDashboardProps> = ({
         suggestion: 'Administer PHQ-9 questionnaire and consider mental health referral if score ≥10.',
         confidenceScore: 0.82,
         sourceReasoning: 'Symptoms duration and constellation meet criteria for major depressive episode screening.',
-        processingModel: 'gpt-o3',
+        processingModel: 'gpt-6-astra',
         createdAt: new Date(Date.now() - 15 * 60 * 1000).toISOString(), // 15 minutes ago
         updatedAt: new Date(Date.now() - 15 * 60 * 1000).toISOString(),
         isRealTime: false,
@@ -200,7 +200,7 @@ export const AlertDashboard: React.FC<AlertDashboardProps> = ({
         suggestion: 'URGENT rheumatology referral (within 1-2 weeks). Order anti-dsDNA, anti-Sm antibodies, complete urinalysis with microscopy, and monitor for renal involvement.',
         confidenceScore: 0.88,
         sourceReasoning: 'Patient meets multiple SLE criteria (malar rash, oral ulcers, arthritis, positive ANA, low complement). Early diagnosis and treatment are crucial for preventing organ damage.',
-        processingModel: 'gpt-o3',
+        processingModel: 'gpt-6-astra',
         createdAt: new Date(Date.now() - 45 * 60 * 1000).toISOString(), // 45 minutes ago
         updatedAt: new Date(Date.now() - 45 * 60 * 1000).toISOString(),
         isRealTime: false,
@@ -221,7 +221,7 @@ export const AlertDashboard: React.FC<AlertDashboardProps> = ({
         suggestion: 'URGENT chest CT with contrast. Order CBC, CMP, LDH. Oncology referral within 1 week. Consider bronchoscopy if mass identified.',
         confidenceScore: 0.92,
         sourceReasoning: 'Heavy smoking history with hemoptysis, weight loss, and respiratory symptoms form a high-risk constellation requiring immediate evaluation.',
-        processingModel: 'gpt-o3',
+        processingModel: 'gpt-6-astra',
         createdAt: new Date(Date.now() - 30 * 60 * 1000).toISOString(), // 30 minutes ago
         updatedAt: new Date(Date.now() - 30 * 60 * 1000).toISOString(),
         isRealTime: false,
@@ -242,7 +242,7 @@ export const AlertDashboard: React.FC<AlertDashboardProps> = ({
         suggestion: 'Order CBC with differential immediately. Get comprehensive metabolic panel, LDH, uric acid levels. CT chest/abdomen/pelvis. Hematology/oncology referral.',
         confidenceScore: 0.80,
         sourceReasoning: 'B-symptoms with lymphadenopathy in appropriate age group warrants urgent evaluation for lymphoproliferative disorders.',
-        processingModel: 'gpt-o3',
+        processingModel: 'gpt-6-astra',
         createdAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(), // 1 hour ago
         updatedAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
         isRealTime: false,
@@ -405,8 +405,36 @@ export const AlertDashboard: React.FC<AlertDashboardProps> = ({
   const getSortLabel = (sortType: 'date' | 'severity') => {
     const direction = sortBy === sortType ? (sortDirection === 'desc' ? '↓' : '↑') : '';
     const label = sortType === 'date' ? 'Date' : 'Severity';
-    return `${label} ${direction}`;
+    return `${label} ${direction}`.trim();
   };
+
+  const handleLocalAlertAction = useCallback(
+    (alertId: string, action: 'accept' | 'dismiss') => {
+      const targetAlert = alerts.find((a) => a.id === alertId);
+      setAlerts((prev) => {
+        const next = prev.filter((a) => a.id !== alertId);
+        const grouped = next.reduce((acc, item) => {
+          const type = item.alertType;
+          if (!acc[type]) acc[type] = [];
+          acc[type].push(item);
+          return acc;
+        }, {} as AlertsByType);
+        setAlertsByType(grouped);
+        return next;
+      });
+
+      if (!alertId.startsWith('mock-')) {
+        if (action === 'accept') {
+          alertsService.acceptAlert(alertId).catch(() => {});
+        } else {
+          alertsService.dismissAlert(alertId).catch(() => {});
+        }
+      }
+
+      onAlertAction?.(alertId, action, targetAlert);
+    },
+    [alerts, alertsService, onAlertAction]
+  );
 
   const getAlertTypeIcon = (type: AlertType) => {
     const config = alertTypeConfig[type];
@@ -440,18 +468,32 @@ export const AlertDashboard: React.FC<AlertDashboardProps> = ({
                 </span>
                 <div>
                   <p className="label-caps">Total Alerts</p>
-                  <p className="font-display text-3xl [line-height:1.1] text-ink">{totalAlerts}</p>
+                  <p className="font-display text-3xl [line-height:1.1] text-ink tabular-nums">{totalAlerts}</p>
                 </div>
               </div>
-              <div className="shrink-0">
-                <select
-                  value={sortBy}
-                  onChange={(e) => handleSortChange(e.target.value as 'date' | 'severity')}
-                  className="h-8 rounded-lg border border-hairline bg-card px-2.5 text-xs text-ink shadow-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              <div className="shrink-0 inline-flex items-center rounded-lg border border-hairline bg-well p-0.5" role="group" aria-label="Sort alerts">
+                <button
+                  type="button"
+                  onClick={() => handleSortChange('date')}
+                  className={`h-7 rounded-md px-2.5 text-xs font-medium transition-colors ${
+                    sortBy === 'date'
+                      ? 'bg-card text-ink shadow-card'
+                      : 'text-muted-foreground hover:text-ink'
+                  }`}
                 >
-                  <option value="date">{getSortLabel('date')}</option>
-                  <option value="severity">{getSortLabel('severity')}</option>
-                </select>
+                  {getSortLabel('date')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSortChange('severity')}
+                  className={`h-7 rounded-md px-2.5 text-xs font-medium transition-colors ${
+                    sortBy === 'severity'
+                      ? 'bg-card text-ink shadow-card'
+                      : 'text-muted-foreground hover:text-ink'
+                  }`}
+                >
+                  {getSortLabel('severity')}
+                </button>
               </div>
             </div>
           </CardContent>
@@ -466,7 +508,7 @@ export const AlertDashboard: React.FC<AlertDashboardProps> = ({
                 </span>
                 <div>
                   <p className="label-caps">Alert Types</p>
-                  <p className="font-display text-3xl [line-height:1.1] text-ink">{uniqueTypes}</p>
+                  <p className="font-display text-3xl [line-height:1.1] text-ink tabular-nums">{uniqueTypes}</p>
                 </div>
               </div>
               <div className="shrink-0">
@@ -530,8 +572,8 @@ export const AlertDashboard: React.FC<AlertDashboardProps> = ({
                     <CardContent>
                       <AlertList
                         alerts={typeAlerts}
-                        onAccept={(alertId) => onAlertAction?.(alertId, 'accept')}
-                        onDismiss={(alertId) => onAlertAction?.(alertId, 'dismiss')}
+                        onAccept={(alertId) => handleLocalAlertAction(alertId, 'accept')}
+                        onDismiss={(alertId) => handleLocalAlertAction(alertId, 'dismiss')}
                         showFilters={false}
                         compact={false}
                       />
@@ -556,8 +598,8 @@ export const AlertDashboard: React.FC<AlertDashboardProps> = ({
           <TabsContent key={type} value={type}>
             <AlertList
               alerts={typeAlerts}
-              onAccept={(alertId) => onAlertAction?.(alertId, 'accept')}
-              onDismiss={(alertId) => onAlertAction?.(alertId, 'dismiss')}
+              onAccept={(alertId) => handleLocalAlertAction(alertId, 'accept')}
+              onDismiss={(alertId) => handleLocalAlertAction(alertId, 'dismiss')}
               showFilters={false}
               compact={false}
             />

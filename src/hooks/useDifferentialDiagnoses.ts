@@ -107,13 +107,20 @@ export function useDifferentialDiagnoses({
 
   // Update a specific differential diagnosis
   const updateDifferentialDiagnosis = useCallback(async (index: number, updatedDiagnosis: DifferentialDiagnosis) => {
-    if (index < 0 || index >= differentialDiagnoses.length) return;
-    
+    if (index < 0) return;
+
     const diagnosisToUpdate = differentialDiagnoses[index];
-    const databaseId = (diagnosisToUpdate as any)._databaseId;
-    
+    const databaseId = (diagnosisToUpdate as any)?._databaseId ?? (updatedDiagnosis as any)?._databaseId;
+
+    // Optimistically update local in-memory state immediately so generated or
+    // unsaved differential diagnoses can be edited in the workspace.
+    setDifferentialDiagnoses(prev => {
+      const newDiagnoses = [...prev];
+      newDiagnoses[index] = updatedDiagnosis;
+      return newDiagnoses;
+    });
+
     if (!databaseId) {
-      console.error('No database ID found for diagnosis to update');
       return;
     }
 
@@ -131,14 +138,7 @@ export function useDifferentialDiagnoses({
         }),
       });
 
-      if (response.ok) {
-        // Update local state
-        setDifferentialDiagnoses(prev => {
-          const newDiagnoses = [...prev];
-          newDiagnoses[index] = updatedDiagnosis;
-          return newDiagnoses;
-        });
-      } else {
+      if (!response.ok) {
         const errorData = await response.json();
         setError(errorData.error || 'Failed to update differential diagnosis');
       }

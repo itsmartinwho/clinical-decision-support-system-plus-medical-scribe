@@ -40,7 +40,8 @@ Fill in `.env.local`:
 | `NEXT_PUBLIC_SUPABASE_URL` | The Supabase project's URL |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Its anon key, for reads and writes from the app |
 | `SUPABASE_SERVICE_ROLE_KEY` | Its service role key, for the server routes, the guideline ingestion and the data scripts |
-| `OPENAI_API_KEY` | The advisor, the clinical engine, the alerts and the guideline embeddings |
+| `OPENAI_API_KEY` | The advisor, the clinical engine, the alerts and the guideline embeddings (optional on demo deployments; all routes degrade cleanly without spend) |
+| `TYPESAFE_API_KEY` | Optional: TypeSafe System One (`jev-latest`) actionability & alert-fatigue gate for real-time and post-consultation alerts |
 | `DEEPGRAM_API_KEY` | Live transcription. It stays on the server, which trades it for a 30-second token each time the browser opens a transcription socket; the key needs Member permissions |
 | `API_BASE_URL` | Only for `scripts/batch_clinical_engine_processing.ts`; defaults to `http://localhost:3000` |
 
@@ -65,11 +66,11 @@ and open `http://localhost:3000`.
 
 The guidelines library starts empty. `pnpm run setup:guidelines` ingests and embeds the sources; see [docs/clinical-guidelines.md](docs/clinical-guidelines.md).
 
-`pnpm build` builds without any keys set. `pnpm lint` passes with warnings. `pnpm test:unit` runs the Vitest suites, several of which have fallen behind the components and fail. `pnpm test:py` tests the earlier Python prototype of the engine, after `pip install -r src/clinical_engine_prototype/prototype_requirements.txt`; some of those fail too.
+`pnpm build` builds without any keys set. `pnpm lint` passes with warnings. `pnpm test:unit` runs the Vitest suites (all 24 files / 163 tests pass). `pnpm test:py` tests the earlier Python prototype of the engine (`tests/test_clinical_engine.py`, 12/12 passing).
 
-## Models
+## Models & Zero-Spend Demo Safeguards
 
-The model names are in `src/types/ai-models.ts`. Everything runs on `gpt-6-astra`, OpenAI's most capable model, which always reasons: the advisor through the Responses API with Code Interpreter (low reasoning effort, high in think mode), the clinical engine through Chat Completions, and the alerts during and after the consultation (low effort). The guideline search embeds with `text-embedding-3-large`, shortened to 1536 dimensions; documents and queries must share that model, so after changing it re-embed every document with `pnpm run setup:guidelines --embed-only`. Transcription is Deepgram's `nova-3-medical`, its newest medical model.
+The model names are in `src/types/ai-models.ts` (`gpt-6-astra`, `gpt-6.1-sol`, and `gpt-6.1-terra`). Default clinical reasoning runs on `gpt-6-astra`, OpenAI's flagship reasoning model, with `gpt-6.1-sol` and `gpt-6.1-terra` registered for low-latency and multimodal clinical passes: the advisor through the Responses API with Code Interpreter (low reasoning effort, high in think mode), the clinical engine through Chat Completions, and the alerts during and after the consultation (low effort). When `TYPESAFE_API_KEY` is configured locally, `calibrateAlertsWithSystemOne` (`src/lib/ai/gpt-models.ts`) runs each candidate alert through TypeSafe System One (`/v1/systemone`, `jev-latest`) using a `noul` alert-fatigue gate and a 1–5 actionability `score` rubric before persisting it. When deployed without live API keys, the public demo runs strictly on pre-seeded clinical encounters and deterministic rule checks without incurring any API spend. The guideline search embeds with `text-embedding-3-large`, shortened to 1536 dimensions; documents and queries must share that model, so after changing it re-embed every document with `pnpm run setup:guidelines --embed-only`. Transcription is Deepgram's `nova-3-medical`, its newest medical model.
 
 ## Where things are
 

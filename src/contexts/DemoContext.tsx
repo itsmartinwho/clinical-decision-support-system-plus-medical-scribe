@@ -19,10 +19,27 @@ export const DemoProvider = ({ children }: DemoProviderProps) => {
   );
 };
 
+const fallbackDemoContext: UseDemoOrchestratorReturn = {
+  hasDemoRun: true,
+  isDemoModalOpen: false,
+  isDemoActive: false,
+  demoStage: 'introModal',
+  demoPatient: null,
+  animatedTranscript: '',
+  diagnosisText: '',
+  treatmentPlanText: '',
+  startDemo: async () => {},
+  skipDemo: () => {},
+  exitDemo: () => {},
+  exitDemoStayOnPage: () => {},
+  advanceDemoStage: () => {},
+  setDemoModalOpen: () => {},
+};
+
 export const useDemo = (): UseDemoOrchestratorReturn => {
   const context = useContext(DemoContext);
   if (context === undefined) {
-    throw new Error('useDemo must be used within a DemoProvider');
+    return fallbackDemoContext;
   }
   return context;
 }; 

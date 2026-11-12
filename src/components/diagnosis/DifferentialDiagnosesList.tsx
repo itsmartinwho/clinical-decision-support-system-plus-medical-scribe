@@ -256,6 +256,7 @@ export default function DifferentialDiagnosesList({
                 <DifferentialDiagnosisCard
                   key={`${diagnosis.name}-${index}`}
                   diagnosis={diagnosis}
+                  rank={diagnosis.rank ?? index + 1}
                   isEditable={isEditable}
                   onEdit={
                     onEditDiagnosis
