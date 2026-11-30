@@ -11,6 +11,7 @@ import MotionWrapper from '../components/MotionWrapper';
 import { ModalManagerProvider } from '@/components/ui/modal-manager';
 import { MinimizedModalBar } from '@/components/ui/minimized-modal-bar';
 import { Toaster } from '@/components/ui/toaster';
+import { SiteAnalytics } from '@/components/SiteAnalytics';
 import { LoadingState } from '@/components/ui/states';
 import { displayFont, monoFont, sansFont } from './fonts';
 import { PRODUCT_DESCRIPTION, PRODUCT_NAME } from '@/lib/brand';
@@ -69,6 +70,7 @@ export default function RootLayout({
             <Toaster />
           </ModalManagerProvider>
         </DynamicDemoProvider>
+        <SiteAnalytics />
       </body>
     </html>
   );
