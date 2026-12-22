@@ -23,8 +23,8 @@ export default function FHIRResourceSelector({
 }: FHIRResourceSelectorProps) {
   return (
     <div className={`space-y-2 ${className}`}>
-      <label className="block text-sm font-medium text-muted-foreground">
-        FHIR Resource Type
+      <label className="block text-sm font-medium text-ink">
+        FHIR resource type
       </label>
       <Select
         value={value}
@@ -41,10 +41,10 @@ export default function FHIRResourceSelector({
               value={resourceType.value}
               className="cursor-pointer"
             >
-              <div className="flex items-center gap-2">
-                <span className="font-medium">{resourceType.label}</span>
-                <span className="text-xs text-muted-foreground">
-                  - {resourceType.description}
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="shrink-0 font-medium">{resourceType.label}</span>
+                <span className="truncate text-xs text-muted-foreground">
+                  {resourceType.description}
                 </span>
               </div>
             </SelectItem>

@@ -1,5 +1,7 @@
 import { getSupabaseClient } from './supabaseClient';
 import { isDemoData } from './dataMode';
+import { buildOverlay, type SampleRecord } from './demo/overlay';
+import { isSampleEncounter, isSamplePatient } from './demo/sample';
 
 // The schema has no `name` column (it is first_name and last_name); some
 // databases added one. Use it when it is there.
@@ -26,6 +28,12 @@ import {
   Only the methods currently used by the UI have been implemented.
   Any additional methods simply return empty data structures for now.
 */
+/** Ahead of now, or booked for today and not yet seen. */
+const isStillToCome = (e: Encounter, now: Date): boolean => {
+  const start = new Date(e.scheduledStart);
+  return start > now || (start.toDateString() === now.toDateString() && !e.actualEnd);
+};
+
 class SupabaseDataService {
   private get supabase() { return getSupabaseClient(); } // on first use, so the build needs no keys
   private isLoaded = false;
@@ -39,6 +47,8 @@ class SupabaseDataService {
   private labResults: Record<string, LabResult[]> = {}; // key = patient ID, value = array of lab results
   private differentialDiagnoses: Record<string, DifferentialDiagnosisRecord[]> = {}; // key = patient ID, value = array of differential diagnoses
   private patientUuidToOriginalId: Record<string, string> = {}; // key = Supabase UUID, value = original patient ID
+  /** The sample data (lib/demo/overlay). Holds this page's edits to it. */
+  private sample: SampleRecord[] | null = null;
   /** Simple pub-sub so UI layers can refresh after data-mutating calls */
   private changeSubscribers: Array<() => void> = [];
 
@@ -46,6 +56,61 @@ class SupabaseDataService {
   private cachedPatientPayloads: Record<string, PatientDataPayload> = {}; // key = patientId, value = complete payload
   private payloadCacheTimestamps: Record<string, number> = {}; // key = patientId, value = timestamp when cached
   private readonly CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes cache TTL
+
+  private sampleRecord(patientId: string): SampleRecord | undefined {
+    this.sample ??= buildOverlay();
+    return this.sample.find((r) => r.patient.id === patientId);
+  }
+
+  /** Replaces whatever was loaded for the sample patients with the sample data. */
+  private applySample(patientIds?: string[]): void {
+    this.sample ??= buildOverlay();
+    for (const record of this.sample) {
+      const id = record.patient.id;
+      if (patientIds && !patientIds.includes(id)) continue;
+      (this.encountersByPatient[id] ?? []).forEach((key) => delete this.encounters[key]);
+      this.patients[id] = record.patient;
+      this.encountersByPatient[id] = record.encounters.map((e) => {
+        this.encounters[`${id}_${e.id}`] = e;
+        return `${id}_${e.id}`;
+      });
+      this.diagnoses[id] = record.diagnoses;
+      this.labResults[id] = record.labResults;
+      delete this.differentialDiagnoses[id];
+      this.clearPatientPayloadCache(id);
+    }
+  }
+
+  /**
+   * Edits a sample visit, in memory only. A new object each time, so that the
+   * views holding the old one see the change.
+   */
+  updateSampleEncounter(patientId: string, encounterId: string, patch: Partial<Encounter>): Encounter | null {
+    const record = this.sampleRecord(patientId);
+    const i = record?.encounters.findIndex((e) => e.id === encounterId || e.encounterIdentifier === encounterId) ?? -1;
+    if (!record || i < 0) return null;
+    const next = { ...record.encounters[i], ...patch };
+    record.encounters[i] = next;
+    this.encounters[`${patientId}_${next.id}`] = next;
+    this.clearPatientPayloadCache(patientId);
+    this.emitChange();
+    return next;
+  }
+
+  /** Marks a note signed. Sample records only: the database has no such mark. */
+  signNote(patientId: string, encounterId: string): void {
+    const visit = this.getPatientEncounters(patientId).find((e) => e.id === encounterId);
+    if (visit) this.updateSampleEncounter(patientId, encounterId, { extra_data: { ...visit.extra_data, unsigned: false } });
+  }
+
+  /** Takes an alert off a patient for this page. */
+  dismissPatientAlert(patientId: string, alertId: string): void {
+    const patient = this.patients[patientId];
+    if (!patient) return;
+    patient.alerts = (patient.alerts ?? []).filter((a) => a.id !== alertId);
+    this.clearPatientPayloadCache(patientId);
+    this.emitChange();
+  }
 
   // Method to load data for a single patient with PARALLEL fetching and JSON caching
   private async loadSinglePatientData(patientId: string): Promise<void> {
@@ -57,6 +122,12 @@ class SupabaseDataService {
     }
 
     console.log(`SupabaseDataService: Loading data for patient ${patientId} with parallel fetching`);
+    if (isSamplePatient(patientId)) {
+      // Nothing to ask the database for.
+      this.applySample([patientId]);
+      return Promise.resolve();
+    }
+
     const promise = (async () => {
       try {
         // STEP 1: First fetch patient demographics to get the Supabase UUID
@@ -286,11 +357,29 @@ class SupabaseDataService {
       this.patients = {}; // Clear previous state
       this.encounters = {};
       this.encountersByPatient = {};
+      this.diagnoses = {};
+      this.labResults = {};
+
+      // All the reads start together, so the page waits for the slowest rather
+      // than for one after another; each is used in its turn below. (A query
+      // starts when it is first awaited, hence the resolve.)
+      const start = <T,>(query: PromiseLike<T>): Promise<T> => {
+        const promise = Promise.resolve(query);
+        promise.catch(() => {}); // reported where it is awaited
+        return promise;
+      };
+      const reads = {
+        patients: start(this.supabase.from('patients').select('*')),
+        encounters: start(this.supabase.from('encounters').select('*', { count: 'exact' })),
+        conditions: start(this.supabase.from('conditions').select('*')),
+        labResults: start(this.supabase.from('lab_results').select('*')),
+        differentials: start(this.supabase.from('differential_diagnoses').select('*')),
+      };
 
       let patientRows = null;
       try {
         console.log('SupabaseDataService: Fetching patients...');
-        const { data, error: pErr } = await this.supabase.from('patients').select('*');
+        const { data, error: pErr } = await reads.patients;
         if (pErr) {
           console.error('SupabaseDataService (Prod Debug): Error fetching patients:', pErr);
           throw pErr;
@@ -392,9 +481,7 @@ class SupabaseDataService {
       let totalEncountersAvailable = 0;
       try {
           console.log('SupabaseDataService: Fetching encounters...');
-          const { data, error: vErr, count } = await this.supabase
-              .from('encounters')
-              .select('*', { count: 'exact' }); 
+          const { data, error: vErr, count } = await reads.encounters;
 
           if (vErr) {
               console.error('SupabaseDataService (Prod Debug): Error fetching encounters:', vErr);
@@ -474,15 +561,9 @@ class SupabaseDataService {
         encountersProcessed++;
       });
 
-      this.isLoaded = true;
-      // this.isLoading = false;
-      this.loadPromise = null;
-
       // Fetch diagnoses for all patients
       console.log('SupabaseDataService: Fetching diagnoses...');
-      const { data: allDiagnoses, error: dxErr } = await this.supabase
-        .from('conditions')
-        .select('*');
+      const { data: allDiagnoses, error: dxErr } = await reads.conditions;
       
       if (dxErr) {
         console.error('SupabaseDataService: Error fetching diagnoses:', dxErr);
@@ -512,9 +593,7 @@ class SupabaseDataService {
 
       // Fetch lab results for all patients
       console.log('SupabaseDataService: Fetching lab results...');
-      const { data: allLabResults, error: labErr } = await this.supabase
-        .from('lab_results')
-        .select('*');
+      const { data: allLabResults, error: labErr } = await reads.labResults;
       
       if (labErr) {
         console.error('SupabaseDataService: Error fetching lab results:', labErr);
@@ -548,9 +627,7 @@ class SupabaseDataService {
 
       // Fetch differential diagnoses for all patients
       console.log('SupabaseDataService: Fetching differential diagnoses...');
-      const { data: allDifferentialDiagnoses, error: diffErr } = await this.supabase
-        .from('differential_diagnoses')
-        .select('*');
+      const { data: allDifferentialDiagnoses, error: diffErr } = await reads.differentials;
       
       if (diffErr) {
         console.error('SupabaseDataService: Error fetching differential diagnoses:', diffErr);
@@ -571,6 +648,10 @@ class SupabaseDataService {
         console.log(`SupabaseDataService: Loaded ${allDifferentialDiagnoses.length} differential diagnoses`);
       }
 
+      this.applySample();
+      // Only now: a second caller must not see the records half loaded.
+      this.isLoaded = true;
+      this.loadPromise = null;
       this.emitChange();
     })();
     return this.loadPromise;
@@ -676,7 +757,6 @@ class SupabaseDataService {
     }
     const upcoming: { patient: Patient; encounter: Encounter }[] = [];
     const now = new Date();
-    const nowTime = now.getTime();
 
     Object.values(this.encounters).forEach(enc => {
       if ((enc as any).isDeleted) return;
@@ -685,8 +765,7 @@ class SupabaseDataService {
           const startDate = new Date(enc.scheduledStart);
           const startTime = startDate.getTime();
           if (startDate instanceof Date && !isNaN(startTime)) { 
-            const isInFuture = startTime > nowTime;
-            if (isInFuture) {
+            if (isStillToCome(enc, now)) {
               const patient = this.patients[enc.patientId];
               if (patient) {
                 upcoming.push({ patient, encounter: enc });
@@ -711,7 +790,6 @@ class SupabaseDataService {
     }
     const past: { patient: Patient; encounter: Encounter }[] = [];
     const now = new Date();
-    const nowTime = now.getTime();
 
     Object.values(this.encounters).forEach(enc => {
       if ((enc as any).isDeleted) return;
@@ -720,8 +798,7 @@ class SupabaseDataService {
           const startDate = new Date(enc.scheduledStart);
           const startTime = startDate.getTime();
           if (startDate instanceof Date && !isNaN(startTime)) {
-            const isInPast = startTime <= nowTime;
-            if (isInPast) {
+            if (!isStillToCome(enc, now)) {
               const patient = this.patients[enc.patientId];
               if (patient) {
                 past.push({ patient, encounter: enc });
@@ -738,6 +815,10 @@ class SupabaseDataService {
 
   async updateEncounterTranscript(patientId: string, encounterCompositeId: string, transcript: string): Promise<void> {
     const originalEncounterId = encounterCompositeId.split('_').slice(-1)[0];
+    if (isSamplePatient(patientId)) {
+      this.updateSampleEncounter(patientId, originalEncounterId, { transcript });
+      return;
+    }
     const { error } = await this.supabase
       .from('encounters')
       .update({ transcript: transcript })
@@ -761,6 +842,10 @@ class SupabaseDataService {
     observations: string[]
   ): Promise<void> {
     const originalEncounterId = encounterCompositeId.split('_').pop(); // Get the actual encounter_id for the DB
+    if (isSamplePatient(patientId)) {
+      this.updateSampleEncounter(patientId, originalEncounterId ?? '', { observations });
+      return;
+    }
     if (!originalEncounterId) {
       console.error('SupabaseDataService: Could not extract originalEncounterId from composite ID:', encounterCompositeId);
       throw new Error('Invalid encounterCompositeId');
@@ -789,6 +874,10 @@ class SupabaseDataService {
 
   async updateEncounterSOAPNote(patientId: string, encounterCompositeId: string, soapNote: string): Promise<void> {
     const originalEncounterId = encounterCompositeId.split('_').pop();
+    if (isSamplePatient(patientId)) {
+      this.updateSampleEncounter(patientId, originalEncounterId ?? '', { soapNote });
+      return;
+    }
     if (!originalEncounterId) {
       console.error('SupabaseDataService: Could not extract originalEncounterId from composite ID:', encounterCompositeId);
       throw new Error('Invalid encounterCompositeId');
@@ -817,6 +906,10 @@ class SupabaseDataService {
 
   async updateEncounterTreatments(patientId: string, encounterCompositeId: string, treatments: Treatment[]): Promise<void> {
     const originalEncounterId = encounterCompositeId.split('_').pop();
+    if (isSamplePatient(patientId)) {
+      this.updateSampleEncounter(patientId, originalEncounterId ?? '', { treatments });
+      return;
+    }
     if (!originalEncounterId) {
       console.error('SupabaseDataService: Could not extract originalEncounterId from composite ID:', encounterCompositeId);
       throw new Error('Invalid encounterCompositeId');
@@ -856,6 +949,8 @@ class SupabaseDataService {
         throw new Error(`Patient with original ID ${patientId} not found in cache; cannot create encounter.`);
       }
     }
+
+    if (isSamplePatient(patientId)) return this.createSampleEncounter(patientId, opts);
 
     // Find the Supabase UUID for this patient
     const patientSupabaseUuid = Object.keys(this.patientUuidToOriginalId).find(
@@ -930,6 +1025,30 @@ class SupabaseDataService {
     return encounter;
   }
 
+  private createSampleEncounter(
+    patientId: string,
+    opts?: { reason?: string; scheduledStart?: string; scheduledEnd?: string; duration?: number }
+  ): Encounter {
+    const id = `sample-visit-${crypto.randomUUID()}`;
+    const start = opts?.scheduledStart ?? new Date().toISOString();
+    const encounter: Encounter = {
+      id,
+      encounterIdentifier: id,
+      patientId,
+      scheduledStart: start,
+      scheduledEnd: opts?.duration
+        ? new Date(new Date(start).getTime() + opts.duration * 60000).toISOString()
+        : opts?.scheduledEnd ?? '',
+      reasonDisplayText: opts?.reason,
+    };
+    this.sampleRecord(patientId)?.encounters.unshift(encounter);
+    this.encounters[`${patientId}_${id}`] = encounter;
+    (this.encountersByPatient[patientId] ??= []).unshift(`${patientId}_${id}`);
+    this.clearPatientPayloadCache(patientId);
+    this.emitChange();
+    return encounter;
+  }
+
   // ------------------------------------------------------------------
   // Utility pub-sub helpers & simple CRUD fallbacks
   // ------------------------------------------------------------------
@@ -997,6 +1116,10 @@ class SupabaseDataService {
       throw insertErr;
     }
 
+    // Its row id, which a first visit is filed under.
+    const { data: row } = await this.supabase.from('patients').select('id').eq('patient_id', newId).single();
+    if (row) this.patientUuidToOriginalId[row.id] = newId;
+
     const patient: Patient = {
       id: newId,
       firstName: input.firstName,
@@ -1057,6 +1180,12 @@ class SupabaseDataService {
     encounter.isDeleted = true;
     encounter.deletedAt = deletedAt;
 
+    if (isSampleEncounter(encounter.id)) {
+      this.clearPatientPayloadCache(patientId);
+      this.emitChange();
+      return true;
+    }
+
     // Persist to DB using the Supabase UUID
     try {
       const { error } = await this.supabase.from('encounters')
@@ -1115,6 +1244,12 @@ class SupabaseDataService {
     // Update in-memory cache first for immediate UI feedback
     encounter.isDeleted = false;
     delete encounter.deletedAt;
+
+    if (isSampleEncounter(encounter.id)) {
+      this.clearPatientPayloadCache(patientId);
+      this.emitChange();
+      return true;
+    }
 
     // Persist to DB using the Supabase UUID
     try {
@@ -1176,6 +1311,14 @@ class SupabaseDataService {
       this.encountersByPatient[patientId] = this.encountersByPatient[patientId].filter(key => key !== compositeKey);
     }
 
+    if (isSampleEncounter(encounter.id)) {
+      const record = this.sampleRecord(patientId);
+      if (record) record.encounters = record.encounters.filter((e) => e.id !== encounter.id);
+      this.clearPatientPayloadCache(patientId);
+      this.emitChange();
+      return true;
+    }
+
     // Delete from DB using the Supabase UUID
     try {
       const { error } = await this.supabase.from('encounters')
@@ -1214,7 +1357,7 @@ class SupabaseDataService {
   clearDemoPatientData(demoPatientId: string): void {
     // On the bundled demo data the guided demo's patient is the whole patient
     // list, and her records are the seed's: keep them.
-    if (isDemoData()) return;
+    if (isDemoData() || isSamplePatient(demoPatientId)) return;
     console.log(`SupabaseDataService: Clearing demo patient data for ${demoPatientId}`);
     
     // Remove patient from cache
@@ -1253,6 +1396,7 @@ class SupabaseDataService {
    * Useful for debugging or when database changes need to be reflected immediately
    */
   async forceRefreshPatient(patientId: string): Promise<void> {
+    if (isSamplePatient(patientId)) return;
     console.log(`SupabaseDataService: Force refreshing patient ${patientId} with parallel fetching`);
     
     // Clear cached payload first
@@ -1341,6 +1485,17 @@ class SupabaseDataService {
     encounterId: string, 
     differentials: DifferentialDiagnosis[]
   ): Promise<void> {
+    if (isSamplePatient(patientId)) {
+      this.differentialDiagnoses[patientId] = this.getPatientDifferentialDiagnoses(patientId)
+        .filter((d) => d.encounter_id !== encounterId)
+        .concat(differentials.map((d, i) => ({
+          id: `${encounterId}-${i}`, patient_id: patientId, encounter_id: encounterId, diagnosis_name: d.name,
+          likelihood: d.likelihood, key_factors: d.keyFactors, rank_order: i + 1,
+          created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+        })));
+      this.emitChange();
+      return;
+    }
     try {
       // Get patient UUID
       const patient = this.patients[patientId];
@@ -1424,6 +1579,18 @@ class SupabaseDataService {
     diagnosisName: string,
     diagnosisCode?: string
   ): Promise<void> {
+    if (isSamplePatient(patientId)) {
+      const record = this.sampleRecord(patientId);
+      if (!record) return;
+      record.diagnoses = record.diagnoses.filter((d) => d.encounterId !== encounterId);
+      if (diagnosisName?.trim()) {
+        record.diagnoses.push({ patientId, encounterId, code: diagnosisCode || '', description: diagnosisName });
+      }
+      this.diagnoses[patientId] = record.diagnoses;
+      this.clearPatientPayloadCache(patientId);
+      this.emitChange();
+      return;
+    }
     try {
       // Get patient UUID
       const patient = this.patients[patientId];

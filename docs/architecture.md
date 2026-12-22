@@ -95,7 +95,7 @@ The system uses a PostgreSQL database hosted on Supabase with a FHIR-aligned sch
 - **Live Voice Transcription**: Real-time conversation capture with Deepgram integration
 - **Draggable Modals**: Advanced modal system with drag-and-drop, minimization, and cross-page persistence
 - **Guidelines Integration**: Clinical guidelines search and reference system
-- **Demo System**: Comprehensive demo mode with realistic data scenarios
+- **Guided demo**: One visit from transcript to signed note, then a question about the patient ([the guided demo](demo_system.md))
 
 ## Aspirational Features (Future Development)
 

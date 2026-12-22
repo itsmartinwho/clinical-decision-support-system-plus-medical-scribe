@@ -9,10 +9,11 @@ export default function TranscriptModeToggle({ mode, onChange }: { mode: 'conver
     <button
       type="button"
       aria-label={label}
+      title={label}
       aria-pressed={mode === m}
       onClick={() => onChange(m)}
       className={cn(
-        'inline-flex h-7 w-8 items-center justify-center rounded-md transition-[background-color,color,box-shadow]',
+        'inline-flex h-7 w-8 max-sm:h-10 max-sm:w-10 items-center justify-center rounded-md transition-[background-color,color,box-shadow]',
         mode === m ? 'bg-card text-iris shadow-card' : 'text-muted-foreground hover:text-ink',
       )}
     >

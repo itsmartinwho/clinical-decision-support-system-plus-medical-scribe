@@ -1,23 +1,16 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { DEMO_TIMING, planTranscript, transcriptAt } from '@/services/demo/demoTiming';
-import { DemoAnimationService } from '@/services/demo/DemoAnimationService';
-import { DemoDataService } from '@/services/demo/DemoDataService';
-import { DemoAlertsService } from '@/services/demo/DemoAlertsService';
+import { buildDemoCase } from '@/data/demo/case';
 import { parseTranscript } from '@/lib/transcript';
 
-const lines = DemoDataService.getTranscriptLines();
+const demo = buildDemoCase();
+const lines = demo.transcript.split('\n').filter(Boolean);
 const full = lines.join('\n');
 
-/** When the guided demo's alerts fire: the first moment each one's trigger phrase is in the transcript. */
-function alertTimes(reduced = false): number[] {
-  const plan = planTranscript(lines);
-  const alerts = new DemoAlertsService();
-  const times: number[] = [];
-  for (let t = 0; t <= plan.endMs; t += 10) {
-    const { text } = transcriptAt(plan, t, reduced);
-    alerts.checkForAlerts(text).forEach(() => times.push(t));
-  }
-  return times;
+/** When the demo's alerts fire: as the turn each belongs to has been said. */
+function alertTimes(): number[] {
+  const { slots } = planTranscript(lines);
+  return demo.alerts.map((a) => slots[a.turn].start + slots[a.turn].typeMs).sort((x, y) => x - y);
 }
 
 describe('the guided demo transcript', () => {
@@ -25,26 +18,21 @@ describe('the guided demo transcript', () => {
     expect(lines.length).toBeGreaterThan(10);
   });
 
-  it('finishes in 8 to 10 seconds, and ends as the whole transcript', () => {
+  it('takes about 13 seconds, and ends as the whole transcript', () => {
     const plan = planTranscript(lines);
-    expect(plan.endMs).toBeGreaterThanOrEqual(8000);
-    expect(plan.endMs).toBeLessThanOrEqual(10000);
+    expect(plan.endMs).toBeGreaterThanOrEqual(12000);
+    expect(plan.endMs).toBeLessThanOrEqual(14000);
     expect(plan.endMs).toBeCloseTo(DEMO_TIMING.transcriptMs, 5);
 
     expect(transcriptAt(plan, plan.endMs - 1, false).done).toBe(false);
     expect(transcriptAt(plan, plan.endMs, false)).toEqual({ text: full, done: true });
   });
 
-  it('raises its first alert within 4 seconds of starting', () => {
-    const [first] = alertTimes();
-    expect(first).toBeDefined();
-    expect(first).toBeLessThanOrEqual(4000);
-  });
-
-  it('raises both of its alerts well before the transcript ends', () => {
+  it('raises every alert while the visit is still going on, the first in its first half', () => {
     const times = alertTimes();
-    expect(times).toHaveLength(2);
-    expect(times[1]).toBeLessThan(DEMO_TIMING.transcriptMs * 0.75);
+    expect(times.length).toBeGreaterThan(0);
+    expect(times[0]).toBeLessThan(DEMO_TIMING.transcriptMs / 2);
+    expect(times[times.length - 1]).toBeLessThan(DEMO_TIMING.transcriptMs);
   });
 
   it('only ever adds to what is shown, and arrives a few words at a time, never as a wall', () => {
@@ -79,10 +67,8 @@ describe('the guided demo transcript', () => {
     }
   });
 
-  it('plays the physical examination as one turn, as the view shows it', () => {
-    const plan = planTranscript(lines);
-    expect(plan.turns).toHaveLength(parseTranscript(full).length);
-    expect(plan.turns.some((turn) => turn.startsWith('[Physical Examination]\nGeneral:'))).toBe(true);
+  it('plays one turn for each the view shows', () => {
+    expect(planTranscript(lines).turns).toHaveLength(parseTranscript(full).length);
   });
 
   it('with reduced motion shows each turn whole, in the same order and at the same moments', () => {
@@ -95,76 +81,10 @@ describe('the guided demo transcript', () => {
     // One step per turn, each the turns so far, whole
     expect(seen).toEqual(plan.turns.map((_, i) => plan.turns.slice(0, i + 1).join('\n')));
     expect(seen[seen.length - 1]).toBe(full);
-
-    // The alerts come at the same moments as in the typed version, or sooner
-    const typed = alertTimes(false);
-    const whole = alertTimes(true);
-    expect(whole).toHaveLength(typed.length);
-    whole.forEach((t, i) => expect(t).toBeLessThanOrEqual(typed[i]));
   });
 
   it('scales with its one setting', () => {
     const slow = planTranscript(lines, { ...DEMO_TIMING, transcriptMs: 17000 });
     expect(slow.endMs).toBeCloseTo(17000, 5);
-  });
-});
-
-describe('DemoAnimationService', () => {
-  beforeEach(() => {
-    // The animation reads performance.now(), so the clock fakes it too
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] });
-  });
-  afterEach(() => {
-    DemoAnimationService.clearAllAnimations();
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
-  });
-
-  it('plays the transcript and completes once, on schedule', () => {
-    const updates: string[] = [];
-    const onComplete = vi.fn();
-    DemoAnimationService.startTranscriptAnimation(lines, (t) => updates.push(t), onComplete);
-    expect(DemoAnimationService.isTranscriptAnimating()).toBe(true);
-
-    vi.advanceTimersByTime(DEMO_TIMING.transcriptMs - 200);
-    expect(onComplete).not.toHaveBeenCalled();
-    expect(updates[updates.length - 1]).not.toBe(full);
-
-    vi.advanceTimersByTime(400);
-    expect(onComplete).toHaveBeenCalledTimes(1);
-    expect(updates[updates.length - 1]).toBe(full);
-    expect(DemoAnimationService.isTranscriptAnimating()).toBe(false);
-
-    vi.advanceTimersByTime(5000);
-    expect(onComplete).toHaveBeenCalledTimes(1);
-  });
-
-  it('shows whole turns only with reduced motion', () => {
-    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('reduce'), media: query, addEventListener() {}, removeEventListener() {} }));
-    const updates: string[] = [];
-    DemoAnimationService.startTranscriptAnimation(lines, (t) => updates.push(t), () => {});
-    vi.advanceTimersByTime(DEMO_TIMING.transcriptMs + 100);
-    const { turns } = planTranscript(lines);
-    expect(updates).toHaveLength(turns.length);
-    updates.forEach((text, i) => expect(text).toBe(turns.slice(0, i + 1).join('\n')));
-  });
-
-  it('stops when cleared', () => {
-    const onComplete = vi.fn();
-    DemoAnimationService.startTranscriptAnimation(lines, () => {}, onComplete);
-    DemoAnimationService.clearAllAnimations();
-    vi.advanceTimersByTime(DEMO_TIMING.transcriptMs * 2);
-    expect(onComplete).not.toHaveBeenCalled();
-  });
-
-  it('brings the notes and plan a short beat after the transcript', () => {
-    const onComplete = vi.fn();
-    DemoAnimationService.startClinicalPlanSimulation(onComplete);
-    expect(DemoAnimationService.isClinicalPlanSimulating()).toBe(true);
-    vi.advanceTimersByTime(DEMO_TIMING.planBeatMs - 1);
-    expect(onComplete).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(1);
-    expect(onComplete).toHaveBeenCalledTimes(1);
-    expect(DEMO_TIMING.planBeatMs).toBeLessThanOrEqual(1000);
   });
 });

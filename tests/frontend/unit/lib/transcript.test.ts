@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatClock, highlightClinical, parseTranscript } from '@/lib/transcript';
+import { formatClock, heardInTranscript, highlightClinical, parseTranscript } from '@/lib/transcript';
 
 describe('parseTranscript', () => {
   it('reads the seed transcripts: named clinicians, patients with asides, paragraphs', () => {
@@ -48,5 +48,45 @@ describe('highlightClinical', () => {
       ['flag', 'nosebleed'],
     ]);
     expect(spans.map((s) => s.text).join('')).toBe('BP 95/60, on warfarin and metformin 1000mg, nosebleed yesterday');
+  });
+});
+
+describe('heardInTranscript', () => {
+  const heard = (t: string) => {
+    const { medications, redFlags } = heardInTranscript(t);
+    return { medications: medications.map((m) => m.text), redFlags: redFlags.map((m) => m.text) };
+  };
+
+  it('lists each medication and red flag once, in the order they came up', () => {
+    expect(heard('Speaker 0: How are you?\nSpeaker 1: I take warfarin and metformin. Two nosebleeds this week, and bruises.\nSpeaker 0: The warfarin, and Bruising?\nSpeaker 1: Yes.')).toEqual({
+      medications: ['Warfarin', 'Metformin'],
+      redFlags: ['Nosebleed', 'Bruising'],
+    });
+  });
+
+  it('leaves out what the patient does not have', () => {
+    expect(heard('Patient: No chest pain or shortness of breath.').redFlags).toEqual([]);
+    expect(heard('Patient: Denies bleeding, bruising and syncope.').redFlags).toEqual([]);
+    expect(heard('Patient: I haven’t had any bleeding.').redFlags).toEqual([]);
+  });
+
+  it('does not hide a symptom behind a no that is about something else', () => {
+    expect(heard("Patient: No, I've had nosebleeds.").redFlags).toEqual(['Nosebleed']);
+    expect(heard('Patient: No fever but some chest pain.').redFlags).toEqual(['Chest pain']);
+    expect(heard("Patient: I don't know why I keep bruising.").redFlags).toEqual(['Bruising']);
+    expect(heard('Patient: I have no appetite and chest pain.').redFlags).toEqual(['Chest pain']);
+  });
+
+  it('takes a question by its answer', () => {
+    expect(heard('Doctor Lee: Any chest pain?').redFlags).toEqual([]);
+    expect(heard('Doctor Lee: Any chest pain?\nPatient: No, none.').redFlags).toEqual([]);
+    expect(heard('Doctor Lee: Any chest pain?\nPatient: Yes, on the stairs.').redFlags).toEqual(['Chest pain']);
+    expect(heard('Doctor Lee: Still taking the aspirin?\nPatient: Every morning.').medications).toEqual(['Aspirin']);
+    expect(heard('Doctor Lee: Still taking the aspirin?\nPatient: No.').medications).toEqual([]);
+  });
+
+  it('reads the editor’s HTML and an empty transcript', () => {
+    expect(heard('<p>Speaker 1: I take lisinopril.</p>').medications).toEqual(['Lisinopril']);
+    expect(heard('')).toEqual({ medications: [], redFlags: [] });
   });
 });

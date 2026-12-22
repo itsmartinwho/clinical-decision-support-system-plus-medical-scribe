@@ -50,7 +50,10 @@ describe('data mode', () => {
 
     await supabaseDataService.loadPatientData();
     const patients = supabaseDataService.getAllPatients();
-    expect(patients.map((p) => p.name)).toEqual(['Dorothy Robinson']);
+    // The bundled patient, with the rest of the sample day over her (lib/demo/overlay).
+    expect(patients.map((p) => p.name)).toEqual(
+      ['Dorothy Robinson', 'Walter Hughes', 'Aisha Bello', 'Thomas Nguyen', 'Margaret Ellis'],
+    );
   });
 
   it('uses the demo data when Supabase cannot be reached (DNS failure, refused connection)', async () => {
@@ -68,7 +71,7 @@ describe('data mode', () => {
 
     const payload = await supabaseDataService.getPatientData(DOROTHY);
     expect(payload?.patient.name).toBe('Dorothy Robinson');
-    expect(payload?.encounters).toHaveLength(4);
+    expect(payload?.encounters).toHaveLength(5); // the sample visits, not the seed's
   });
 
   it('uses the demo data when Supabase does not answer within the timeout', async () => {
@@ -125,19 +128,28 @@ describe('data mode', () => {
 });
 
 describe('writes on the demo data', () => {
-  it('last for the tab: a new encounter is in sessionStorage and survives a reload', async () => {
+  it('last for the tab: a new patient is in sessionStorage and survives a reload', async () => {
     const first = await freshModules();
     await first.supabaseDataService.loadPatientData();
-    const encounter = await first.supabaseDataService.createNewEncounter(DOROTHY, { reason: 'Follow-up' });
-    expect(encounter.reasonDisplayText).toBe('Follow-up');
+    const { patient } = await first.supabaseDataService.createNewPatientWithEncounter(
+      { firstName: 'Nora', lastName: 'Lane' }, { reason: 'Follow-up' },
+    );
     expect(window.sessionStorage.getItem('foresight.demoData.v1')).toContain('Follow-up');
 
     // A reload of the page: new modules, same tab.
     const second = await freshModules();
     await second.supabaseDataService.loadPatientData();
-    const reasons = second.supabaseDataService.getPatientEncounters(DOROTHY).map((e) => e.reasonDisplayText);
-    expect(reasons).toContain('Follow-up');
-    expect(reasons).toHaveLength(5);
+    const reasons = second.supabaseDataService.getPatientEncounters(patient.id).map((e) => e.reasonDisplayText);
+    expect(reasons).toEqual(['Follow-up']);
+  });
+
+  it('never writes the sample records: their edits stay in memory', async () => {
+    const { supabaseDataService } = await freshModules();
+    await supabaseDataService.loadPatientData();
+    const visit = await supabaseDataService.createNewEncounter(DOROTHY, { reason: 'Call back' });
+    await supabaseDataService.updateEncounterSOAPNote(DOROTHY, `${DOROTHY}_${visit.id}`, 'Rang her.');
+    expect(supabaseDataService.getPatientEncounters(DOROTHY).find((e) => e.id === visit.id)?.soapNote).toBe('Rang her.');
+    expect(window.sessionStorage.getItem('foresight.demoData.v1') ?? '').not.toContain('Call back');
   });
 
   it('keeps the guided demo patient when the demo ends', async () => {

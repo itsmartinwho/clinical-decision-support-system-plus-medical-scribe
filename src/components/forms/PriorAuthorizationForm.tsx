@@ -1,12 +1,12 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { DownloadAction, FieldLabel, FormSection, StillNeeded } from '@/components/forms/FormParts';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { FileText, DownloadSimple, Warning, CheckCircle } from '@phosphor-icons/react';
+
 import FHIRResourceSelector from '@/components/ui/FHIRResourceSelector';
 import { EditableTextField } from '@/components/ui/editable';
 import { PriorAuthService, PRIOR_AUTH_RESOURCE_TYPES } from '@/lib/forms/priorAuthService';
@@ -20,6 +20,8 @@ interface PriorAuthorizationFormProps {
   diagnoses: Diagnosis[];
   onSave: (data: PriorAuthFormData) => Promise<void>;
   onGeneratePDF: (data: PriorAuthFormData) => Promise<void>;
+  /** Where the download goes: the dialog's footer. */
+  actionsSlot?: HTMLElement | null;
 }
 
 export default function PriorAuthorizationForm({
@@ -27,7 +29,8 @@ export default function PriorAuthorizationForm({
   encounter,
   diagnoses,
   onSave,
-  onGeneratePDF
+  onGeneratePDF,
+  actionsSlot,
 }: PriorAuthorizationFormProps) {
   const [formData, setFormData] = useState<PriorAuthFormData>(() =>
     PriorAuthService.autoPopulateForm(patient || {} as Patient, encounter || {} as Encounter, diagnoses || [])
@@ -148,34 +151,7 @@ export default function PriorAuthorizationForm({
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-xl font-semibold text-foreground flex items-center justify-between">
-          Prior Authorization
-          <div className="flex items-center gap-2">
-            {isFormValid ? (
-              <CheckCircle className="h-5 w-5 text-ok" />
-            ) : (
-              <Warning className="h-5 w-5 text-flag" />
-            )}
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleGeneratePDF}
-              disabled={!isFormValid || isGeneratingPDF}
-              className="flex items-center gap-2"
-            >
-              {isGeneratingPDF ? (
-                <div className="animate-spin h-4 w-4 border-2 border-current border-t-transparent rounded-full" />
-              ) : (
-                <DownloadSimple className="h-4 w-4" />
-              )}
-              Download
-            </Button>
-          </div>
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-6">
+    <div className="space-y-6">
         {/* FHIR Resource Type Selector */}
         <FHIRResourceSelector
           value={formData.resourceType}
@@ -185,42 +161,37 @@ export default function PriorAuthorizationForm({
         />
 
         {/* Patient Information */}
-        <div className="space-y-4">
-          <h3 className="text-lg font-medium text-foreground">Patient Information</h3>
+        <FormSection title="Patient information">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-muted-foreground mb-1">
-                Patient Name *
-              </label>
-              <Input
+              <FieldLabel htmlFor="pa-patient-name">Patient name *</FieldLabel>
+              <Input id="pa-patient-name"
                 value={formData.patientInformation.name}
                 onChange={(e) => handleInputChange('patientInformation', 'name', e.target.value)}
                 placeholder="Enter patient name"
                 className={errors.patientName ? "border-destructive" : ""}
               />
               {errors.patientName && (
-                <p className="text-xs text-destructive mt-1">{errors.patientName}</p>
+                <p className="mt-1 text-sm text-critical">{errors.patientName}</p>
               )}
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-muted-foreground mb-1">
-                Date of Birth *
-              </label>
-              <Input
+              <FieldLabel htmlFor="pa-date-of-birth">Date of birth *</FieldLabel>
+              <Input id="pa-date-of-birth"
                 type="date"
                 value={formData.patientInformation.dateOfBirth}
                 onChange={(e) => handleInputChange('patientInformation', 'dateOfBirth', e.target.value)}
                 className={errors.dateOfBirth ? "border-destructive" : ""}
               />
               {errors.dateOfBirth && (
-                <p className="text-xs text-destructive mt-1">{errors.dateOfBirth}</p>
+                <p className="mt-1 text-sm text-critical">{errors.dateOfBirth}</p>
               )}
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-muted-foreground mb-1">Gender</label>
-              <Input
+              <FieldLabel htmlFor="pa-gender">Gender</FieldLabel>
+              <Input id="pa-gender"
                 value={formData.patientInformation.gender}
                 onChange={(e) => handleInputChange('patientInformation', 'gender', e.target.value)}
                 placeholder="Enter gender"
@@ -228,57 +199,46 @@ export default function PriorAuthorizationForm({
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-muted-foreground mb-1">Insurance ID</label>
-              <Input
+              <FieldLabel htmlFor="pa-insurance-id">Insurance ID</FieldLabel>
+              <Input id="pa-insurance-id"
                 value={formData.patientInformation.insuranceId}
                 onChange={(e) => handleInputChange('patientInformation', 'insuranceId', e.target.value)}
                 placeholder="Enter insurance ID"
               />
             </div>
           </div>
-        </div>
+        </FormSection>
 
         {/* Provider Information */}
-        <div className="space-y-4">
-          <h3 className="text-lg font-medium text-foreground">Provider Information</h3>
+        <FormSection title="Provider information">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-muted-foreground mb-1">
-                Provider Name
-                {errors.providerName && (
-                  <span className="text-flag ml-1">⚠</span>
-                )}
-              </label>
-              <Input
+              <FieldLabel htmlFor="pa-provider-name" missing={!!errors.providerName}>Provider name</FieldLabel>
+              <Input id="pa-provider-name"
                 value={formData.providerInformation.name}
                 onChange={(e) => handleInputChange('providerInformation', 'name', e.target.value)}
                 placeholder="Enter provider name"
               />
               {errors.providerName && (
-                <p className="text-xs text-flag mt-1">{errors.providerName}</p>
+                <p className="mt-1 text-sm text-flag">{errors.providerName}</p>
               )}
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-muted-foreground mb-1">
-                NPI Number
-                {errors.providerNPI && (
-                  <span className="text-flag ml-1">⚠</span>
-                )}
-              </label>
-              <Input
+              <FieldLabel htmlFor="pa-npi-number" missing={!!errors.providerNPI}>NPI number</FieldLabel>
+              <Input id="pa-npi-number"
                 value={formData.providerInformation.npi}
                 onChange={(e) => handleInputChange('providerInformation', 'npi', e.target.value)}
                 placeholder="Enter NPI number"
               />
               {errors.providerNPI && (
-                <p className="text-xs text-flag mt-1">{errors.providerNPI}</p>
+                <p className="mt-1 text-sm text-flag">{errors.providerNPI}</p>
               )}
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-muted-foreground mb-1">Facility</label>
-              <Input
+              <FieldLabel htmlFor="pa-facility">Facility</FieldLabel>
+              <Input id="pa-facility"
                 value={formData.providerInformation.facility}
                 onChange={(e) => handleInputChange('providerInformation', 'facility', e.target.value)}
                 placeholder="Enter facility name"
@@ -286,24 +246,21 @@ export default function PriorAuthorizationForm({
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-muted-foreground mb-1">Contact Phone</label>
-              <Input
+              <FieldLabel htmlFor="pa-contact-phone">Contact phone</FieldLabel>
+              <Input id="pa-contact-phone"
                 value={formData.providerInformation.contactPhone}
                 onChange={(e) => handleInputChange('providerInformation', 'contactPhone', e.target.value)}
                 placeholder="Enter contact phone"
               />
             </div>
           </div>
-        </div>
+        </FormSection>
 
         {/* Service Request */}
-        <div className="space-y-4">
-          <h3 className="text-lg font-medium text-foreground">Service Request</h3>
+        <FormSection title="Service request">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-muted-foreground mb-1">
-                Diagnosis *
-              </label>
+              <FieldLabel>Diagnosis *</FieldLabel>
               <EditableTextField
                 value={formData.serviceRequest.diagnosis}
                 onSave={async (value) => Promise.resolve(handleInputChange('serviceRequest', 'diagnosis', value))}
@@ -311,13 +268,13 @@ export default function PriorAuthorizationForm({
                 displayClassName={errors.diagnosis ? "text-destructive" : "text-sm"}
               />
               {errors.diagnosis && (
-                <p className="text-xs text-destructive mt-1">{errors.diagnosis}</p>
+                <p className="mt-1 text-sm text-critical">{errors.diagnosis}</p>
               )}
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-muted-foreground mb-1">ICD-10 Code</label>
-              <Input
+              <FieldLabel htmlFor="pa-icd-10-code">ICD-10 code</FieldLabel>
+              <Input id="pa-icd-10-code"
                 value={formData.serviceRequest.diagnosisCode}
                 onChange={(e) => handleInputChange('serviceRequest', 'diagnosisCode', e.target.value)}
                 placeholder="Enter ICD-10 code"
@@ -325,9 +282,7 @@ export default function PriorAuthorizationForm({
             </div>
 
             <div className="sm:col-span-2">
-              <label className="block text-sm font-medium text-muted-foreground mb-1">
-                Requested Service/Medication *
-              </label>
+              <FieldLabel>Requested service/Medication *</FieldLabel>
               <EditableTextField
                 value={formData.serviceRequest.requestedService}
                 onSave={async (value) => Promise.resolve(handleInputChange('serviceRequest', 'requestedService', value))}
@@ -335,29 +290,24 @@ export default function PriorAuthorizationForm({
                 displayClassName={errors.requestedService ? "text-destructive" : "text-sm"}
               />
               {errors.requestedService && (
-                <p className="text-xs text-destructive mt-1">{errors.requestedService}</p>
+                <p className="mt-1 text-sm text-critical">{errors.requestedService}</p>
               )}
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-muted-foreground mb-1">
-                Service Code
-                {errors.serviceCode && (
-                  <span className="text-flag ml-1">⚠</span>
-                )}
-              </label>
-              <Input
+              <FieldLabel htmlFor="pa-service-code" missing={!!errors.serviceCode}>Service code</FieldLabel>
+              <Input id="pa-service-code"
                 value={formData.serviceRequest.serviceCode}
                 onChange={(e) => handleInputChange('serviceRequest', 'serviceCode', e.target.value)}
                 placeholder="Enter service code"
               />
               {errors.serviceCode && (
-                <p className="text-xs text-flag mt-1">{errors.serviceCode}</p>
+                <p className="mt-1 text-sm text-flag">{errors.serviceCode}</p>
               )}
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-muted-foreground mb-1">Urgency Level</label>
+              <FieldLabel>Urgency level</FieldLabel>
               <Select
                 value={formData.urgencyLevel}
                 onValueChange={(value) => setFormData(prev => ({ ...prev, urgencyLevel: value }))}
@@ -373,52 +323,35 @@ export default function PriorAuthorizationForm({
               </Select>
             </div>
           </div>
-        </div>
+        </FormSection>
 
         {/* Clinical Justification */}
-        <div className="space-y-4">
-          <h3 className="text-lg font-medium text-foreground">Clinical Justification</h3>
+        <FormSection title="Clinical justification">
           <div>
-            <label className="block text-sm font-medium text-muted-foreground mb-1">
-              Clinical Justification *
-            </label>
-            <Textarea
+            <FieldLabel htmlFor="pa-clinical-justification">Clinical justification *</FieldLabel>
+            <Textarea id="pa-clinical-justification"
               value={formData.clinicalJustification}
               onChange={(e) => setFormData(prev => ({ ...prev, clinicalJustification: e.target.value }))}
               placeholder="Enter clinical justification for prior authorization..."
               className={`min-h-[100px] ${errors.clinicalJustification ? "border-destructive" : ""}`}
             />
             {errors.clinicalJustification && (
-              <p className="text-xs text-destructive">{errors.clinicalJustification}</p>
+              <p className="mt-1 text-sm text-critical">{errors.clinicalJustification}</p>
             )}
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-muted-foreground mb-1">
-              Authorization Number
-            </label>
-            <Input
+            <FieldLabel htmlFor="pa-authorization-number">Authorization number</FieldLabel>
+            <Input id="pa-authorization-number"
               value={formData.authorizationNumber}
               onChange={(e) => setFormData(prev => ({ ...prev, authorizationNumber: e.target.value }))}
               placeholder="Enter authorization number (if available)"
             />
           </div>
-        </div>
+        </FormSection>
 
-        {/* Validation Summary */}
-        {Object.keys(errors).length > 0 && (
-          <div className="space-y-2">
-            <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-md">
-              <p className="text-sm font-medium text-destructive mb-1">Required fields missing:</p>
-              <ul className="text-xs text-destructive/80 list-disc list-inside">
-                {Object.values(errors).map((error, index) => (
-                  <li key={index}>{error}</li>
-                ))}
-              </ul>
-            </div>
-          </div>
-        )}
-      </CardContent>
-    </Card>
+        <StillNeeded errors={errors} />
+        <DownloadAction slot={actionsSlot} disabled={!isFormValid} busy={isGeneratingPDF} onClick={handleGeneratePDF} />
+    </div>
   );
 } 

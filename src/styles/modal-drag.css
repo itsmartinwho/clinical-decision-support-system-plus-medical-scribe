@@ -79,71 +79,50 @@
   transform: scale(0.95);
 }
 
-/* Minimized modal bar at bottom of screen */
+/* A panel that fills the screen, on the page's own light. */
+.workspace {
+  background:
+    radial-gradient(70vw 70vw at 17vw 1vw, rgb(183 229 209 / 0.5), transparent 50%),
+    radial-gradient(62vw 62vw at 89vw 40vh, rgb(196 212 224 / 0.42), transparent 50%),
+    linear-gradient(160deg, #fbfdfc 0%, #f4f9f7 60%, #edf3f2 100%);
+}
+
+/* What is minimised waits at the foot of the page, clear of the demo's bar. */
 .minimized-modal-bar {
   position: fixed;
-  bottom: 0;
-  left: 0;
+  bottom: var(--demo-bar, 0px);
   right: 0;
+  padding: 1rem; /* room for the shadows, which scrolling would cut */
+  pointer-events: none;
   z-index: 9998;
-  padding: 8px 16px;
-  background: hsl(var(--paper));
-  border-top: 1px solid hsl(var(--hairline));
   display: flex;
-  gap: 8px;
+  gap: 0.5rem;
+  max-width: 100vw;
   overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none; /* Firefox */
-  -ms-overflow-style: none; /* IE/Edge */
+  scrollbar-width: none;
 }
+.minimized-modal-bar::-webkit-scrollbar { display: none; }
 
-.minimized-modal-bar::-webkit-scrollbar {
-  display: none; /* Chrome/Safari */
-}
-
-/* Individual minimized modal item */
 .minimized-modal-item {
-  display: flex;
+  pointer-events: auto;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  background: hsl(var(--card));
-  border: 1px solid hsl(var(--hairline));
-  border-radius: 8px;
-  cursor: pointer;
-  transition: all 0.2s ease;
+  gap: 0.625rem;
+  height: 2.75rem;
+  max-width: 16rem;
+  padding: 0 1.125rem;
+  border-radius: 999px;
+  background: hsl(var(--ink));
+  color: #fff;
+  font-size: 0.875rem;
+  font-weight: 600;
   white-space: nowrap;
-  min-width: 120px;
-  max-width: 200px;
-  user-select: none;
+  box-shadow: 0 14px 30px -14px hsl(var(--ink) / 0.7);
+  transition: transform 0.2s ease;
 }
-
-.minimized-modal-item:hover {
-  background: hsl(var(--well));
-  border-color: hsl(var(--input-border));
-}
-
-.minimized-modal-item:active {
-  transform: translateY(-1px);
-}
-
-/* Minimized modal icon */
-.minimized-modal-icon {
-  flex-shrink: 0;
-  width: 16px;
-  height: 16px;
-  opacity: 0.8;
-}
-
-/* Minimized modal title */
-.minimized-modal-title {
-  flex: 1;
-  font-size: 12px;
-  font-weight: 500;
-  color: hsl(var(--ink));
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
+.minimized-modal-item:hover { transform: translateY(-1px); }
+.minimized-modal-icon { display: inline-flex; flex-shrink: 0; width: 1.125rem; height: 1.125rem; align-items: center; justify-content: center; }
+.minimized-modal-title { overflow: hidden; text-overflow: ellipsis; }
 
 /* Animation for minimize/restore */
 @keyframes modal-minimize {
@@ -262,23 +241,6 @@
   }
 }
 
-/* Mobile/tablet responsive adjustments */
-@media (max-width: 768px) {
-  .minimized-modal-bar {
-    padding: 6px 12px;
-    gap: 6px;
-  }
-
-  .minimized-modal-item {
-    min-width: 100px;
-    max-width: 150px;
-    padding: 6px 10px;
-  }
-
-  .minimized-modal-title {
-    font-size: 11px;
-  }
-}
 
 /* Screen reader only content */
 .modal-drag-instructions {

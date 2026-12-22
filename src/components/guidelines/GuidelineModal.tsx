@@ -1,337 +1,82 @@
 'use client';
-
-import React, { useState } from 'react';
-import { X, Star, CaretDown, CaretRight, Medal, Shield, Dna, Pill } from '@phosphor-icons/react';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { GuidelineModalData, SourceTheme } from '@/types/guidelines';
+import * as React from 'react';
+import * as Dialog from '@radix-ui/react-dialog';
+import { ArrowSquareOut, Star, X } from '@phosphor-icons/react';
+import { IconButton } from '@/components/visit/parts';
+import { gradeLabel, plainText } from '@/services/guidelines/guidelineUIService';
+import type { GuidelineModalData } from '@/types/guidelines';
 import { cn } from '@/lib/utils';
-import { DraggableModalWrapper } from '@/components/ui/draggable-modal-wrapper';
-import { ModalDragAndMinimizeConfig } from '@/types/modal';
 
-interface GuidelineModalProps {
+export function GradeMark({ grade, className }: { grade: string; className?: string }) {
+  return (
+    <span className={cn('inline-flex h-6 items-center whitespace-nowrap rounded-full bg-iris-soft px-2.5 text-xs font-semibold text-iris', className)}>
+      {gradeLabel(grade)}
+    </span>
+  );
+}
+
+export function FavouriteButton({ on, onToggle, className }: { on: boolean; onToggle: () => void; className?: string }) {
+  return (
+    <IconButton label={on ? 'Remove from favourites' : 'Add to favourites'} aria-pressed={on} onClick={onToggle} className={className}>
+      <Star size={18} weight={on ? 'fill' : 'regular'} className={cn(on && 'text-flag')} aria-hidden />
+    </IconButton>
+  );
+}
+
+/** One recommendation in full, in a panel at the right. */
+export default function GuidelineModal({ modalData, isOpen, onClose, isBookmarked, onBookmarkToggle }: {
   modalData: GuidelineModalData;
   isOpen: boolean;
   onClose: () => void;
-  sourceTheme?: SourceTheme;
   isBookmarked: boolean;
   onBookmarkToggle: () => void;
-  draggable?: boolean;
-  draggableConfig?: ModalDragAndMinimizeConfig;
-}
-
-const sourceConfig = {
-  USPSTF: {
-    name: 'USPSTF',
-    color: '#2563EB',
-    icon: Medal,
-    description: 'US Preventive Services Task Force'
-  },
-  NICE: {
-    name: 'NICE', 
-    color: '#7C3AED',
-    icon: Shield,
-    description: 'National Institute for Health and Care Excellence'
-  },
-  NCI_PDQ: {
-    name: 'NCI',
-    color: '#059669',
-    icon: Dna,
-    description: 'National Cancer Institute'
-  },
-  RxNorm: {
-    name: 'RxNorm',
-    color: '#EA580C',
-    icon: Pill,
-    description: 'RxNorm Drug Database'
-  }
-};
-
-interface GuidelineModalContentProps {
-  modalData: GuidelineModalData;
-  config: typeof sourceConfig[keyof typeof sourceConfig];
-  expandedSections: Set<string>;
-  expandAll: boolean;
-  toggleSection: (sectionId: string) => void;
-  toggleExpandAll: () => void;
-  isBookmarked: boolean;
-  onBookmarkToggle: () => void;
-  onClose: () => void;
-  hideCloseButton?: boolean;
-}
-
-function GuidelineModalContent({
-  modalData,
-  config,
-  expandedSections,
-  expandAll,
-  toggleSection,
-  toggleExpandAll,
-  isBookmarked,
-  onBookmarkToggle,
-  onClose,
-  hideCloseButton = false
-}: GuidelineModalContentProps) {
-  const IconComponent = config.icon;
+}) {
+  const { organization, publication_date: published, grade, url } = modalData.metadata;
+  // Opened from state rather than a trigger, so focus is handed back by hand.
+  const opener = React.useRef<HTMLElement | null>(null);
+  const [main, ...rest] = modalData.sections.map((s) => ({ ...s, content: plainText(s.content) })).filter((s) => s.content);
 
   return (
-    <>
-      {/* Header */}
-      <div className="p-6 border-b border-border">
-        <div className="flex items-start justify-between mb-4">
-          <div className="flex items-center gap-3 flex-1">
-            <div
-              className="w-10 h-10 rounded-lg flex items-center justify-center"
-              style={{ backgroundColor: `${config.color}20`, color: config.color }}
-            >
-              <IconComponent className="h-5 w-5" />
-            </div>
-            <div className="flex-1">
-              <h2 className="text-xl font-bold text-ink mb-2">{modalData.title}</h2>
-              <div className="flex items-center gap-2 flex-wrap">
-                <Badge
-                  style={{ backgroundColor: config.color, color: 'white' }}
-                  className="text-xs"
-                >
-                  {config.name}
-                </Badge>
-                <Badge variant="secondary" className="text-xs">
-                  {modalData.specialty}
-                </Badge>
-                {modalData.metadata.grade && (
-                  <Badge variant="outline" className="text-xs">
-                    Grade {modalData.metadata.grade}
-                  </Badge>
-                )}
-              </div>
+    <Dialog.Root open={isOpen} onOpenChange={(open) => !open && onClose()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="glass-backdrop fixed inset-0 z-[10000] data-[state=open]:animate-in data-[state=open]:fade-in-0" />
+        <Dialog.Content
+          aria-describedby={undefined}
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            opener.current = document.activeElement as HTMLElement | null;
+            (event.currentTarget as HTMLElement).focus();
+          }}
+          onCloseAutoFocus={(event) => { event.preventDefault(); opener.current?.focus(); }}
+          className="fixed right-0 top-0 z-[10001] flex w-full flex-col bg-card shadow-float outline-none data-[state=open]:animate-in data-[state=open]:slide-in-from-right-8 data-[state=open]:fade-in-0 motion-reduce:!animate-none sm:right-3 sm:top-3 sm:w-[32rem] sm:rounded-[var(--radius-lg)]"
+          style={{ bottom: 'var(--demo-bar, 0px)' }}
+        >
+          <div className="flex min-h-[3.5rem] items-center justify-between gap-3 pl-6 pr-3 pt-2">
+            <p className="text-[0.8125rem] text-muted-foreground">{[organization, published?.slice(0, 4)].filter(Boolean).join(' · ')}</p>
+            <div className="flex items-center">
+              <FavouriteButton on={isBookmarked} onToggle={onBookmarkToggle} />
+              <Dialog.Close asChild>
+                <IconButton label="Close"><X size={18} aria-hidden /></IconButton>
+              </Dialog.Close>
             </div>
           </div>
-          
-          <div className="flex items-center gap-2">
-            {/* View Original Source Button */}
-            {modalData.metadata?.url && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => window.open(modalData.metadata?.url as string, '_blank')}
-                className="text-xs px-3 py-1"
-              >
-                View Original Source
-              </Button>
-            )}
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={onBookmarkToggle}
-              className="h-9 w-9 p-0"
-            >
-              <Star 
-                className={cn(
-                  "h-4 w-4",
-                  isBookmarked ? "fill-flag-line text-flag" : "text-muted-foreground"
-                )}
-              />
-            </Button>
-            {!hideCloseButton && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={onClose}
-                className="h-9 w-9 p-0"
-              >
-                <X className="h-4 w-4" />
-              </Button>
-            )}
-          </div>
-        </div>
-
-        {/* Breadcrumbs */}
-        {modalData.breadcrumbs && modalData.breadcrumbs.length > 0 && (
-          <nav className="text-sm text-muted-foreground mb-4">
-            {modalData.breadcrumbs.map((crumb, index) => (
-              <span key={index}>
-                {crumb}
-                {index < modalData.breadcrumbs.length - 1 && (
-                  <span className="mx-2">›</span>
-                )}
-              </span>
+          <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6">
+            <Dialog.Title className="font-display text-[1.75rem] font-light leading-tight text-ink">{modalData.title}</Dialog.Title>
+            {grade ? <GradeMark grade={grade} className="mt-3" /> : null}
+            {main ? <p className="mt-5 whitespace-pre-line text-[1.0625rem] font-medium leading-relaxed text-ink">{main.content}</p> : null}
+            {rest.map((section) => (
+              <p key={section.id} className="mt-4 whitespace-pre-line text-[0.9375rem] leading-relaxed text-ink-2">{section.content}</p>
             ))}
-          </nav>
-        )}
-
-        {/* Metadata */}
-        <div className="text-sm text-ink-2 space-y-1">
-          {modalData.metadata.publication_date && (
-            <p>Published: {new Date(modalData.metadata.publication_date).toLocaleDateString()}</p>
-          )}
-          {modalData.metadata.last_reviewed && (
-            <p>Last Reviewed: {new Date(modalData.metadata.last_reviewed).toLocaleDateString()}</p>
-          )}
-          {modalData.metadata.organization && (
-            <p>Organization: {modalData.metadata.organization}</p>
-          )}
-        </div>
-      </div>
-
-      {/* Content */}
-      <div className="flex-1 overflow-auto">
-        <div className="p-6">
-          {/* Section Controls */}
-          {modalData.sections && modalData.sections.length > 0 && (
-            <div className="flex items-center justify-between mb-6">
-              <h3 className="text-lg font-semibold text-ink">Guideline Sections</h3>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={toggleExpandAll}
-                className="text-xs"
-              >
-                {expandAll ? 'Collapse All' : 'Expand All'}
-              </Button>
+          </div>
+          {url ? (
+            <div className="border-t border-hairline px-6 py-4">
+              <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 rounded-full bg-iris px-5 text-sm font-semibold text-white hover:opacity-90">
+                Read at the source <ArrowSquareOut size={16} aria-hidden />
+              </a>
             </div>
-          )}
-
-          {/* Sections */}
-          {modalData.sections && modalData.sections.length > 0 ? (
-            <div className="space-y-4">
-              {modalData.sections.map((section) => {
-                const isExpanded = expandedSections.has(section.id);
-                return (
-                  <div key={section.id} className="border border-border rounded-lg">
-                    <button
-                      onClick={() => toggleSection(section.id)}
-                      className="w-full flex items-center justify-between p-4 text-left hover:bg-well/50 transition-colors"
-                    >
-                      <div className="flex items-center gap-3">
-                        {isExpanded ? (
-                          <CaretDown className="h-4 w-4 text-muted-foreground" />
-                        ) : (
-                          <CaretRight className="h-4 w-4 text-muted-foreground" />
-                        )}
-                        <h4 className="font-semibold text-ink">{section.title}</h4>
-                      </div>
-                      <Badge variant="secondary" className="text-xs capitalize">
-                        {section.type.replace('_', ' ')}
-                      </Badge>
-                    </button>
-                    
-                    {isExpanded && (
-                      <div className="px-4 pb-4">
-                        <div className="pl-7 prose prose-sm max-w-none">
-                          <div
-                            className="text-ink leading-relaxed"
-                            dangerouslySetInnerHTML={{ __html: section.content }}
-                          />
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            /* Full Content Fallback */
-            <div className="prose prose-sm max-w-none">
-              <div
-                className="text-ink leading-relaxed"
-                dangerouslySetInnerHTML={{ __html: modalData.fullContent }}
-              />
-            </div>
-          )}
-        </div>
-      </div>
-    </>
+          ) : null}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }
-
-export default function GuidelineModal({
-  modalData,
-  isOpen,
-  onClose,
-  sourceTheme,
-  isBookmarked,
-  onBookmarkToggle,
-  draggable = false,
-  draggableConfig
-}: GuidelineModalProps) {
-  const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set());
-  const [expandAll, setExpandAll] = useState(false);
-
-  if (!isOpen) return null;
-
-  const config = sourceConfig[modalData.source];
-  const IconComponent = config.icon;
-
-  const toggleSection = (sectionId: string) => {
-    const newExpanded = new Set(expandedSections);
-    if (newExpanded.has(sectionId)) {
-      newExpanded.delete(sectionId);
-    } else {
-      newExpanded.add(sectionId);
-    }
-    setExpandedSections(newExpanded);
-  };
-
-  const toggleExpandAll = () => {
-    if (expandAll) {
-      setExpandedSections(new Set());
-    } else {
-      setExpandedSections(new Set(modalData.sections.map(s => s.id)));
-    }
-    setExpandAll(!expandAll);
-  };
-
-  // Create default draggable config if needed
-  const defaultDraggableConfig: ModalDragAndMinimizeConfig = {
-    id: `guideline-modal-${modalData.id || Date.now()}`,
-    title: modalData.title,
-    icon: IconComponent,
-    persistent: true,
-  };
-
-  const finalDraggableConfig = draggableConfig || defaultDraggableConfig;
-
-  if (draggable) {
-    return (
-      // No overlay needed - handled by ModalManager
-      <DraggableModalWrapper
-        config={finalDraggableConfig}
-        onClose={onClose}
-        className="max-w-5xl w-full bg-card"
-        showMinimizeButton={true}
-        showCloseButton={true}
-      >
-        <GuidelineModalContent 
-          modalData={modalData}
-          config={config}
-          expandedSections={expandedSections}
-          expandAll={expandAll}
-          toggleSection={toggleSection}
-          toggleExpandAll={toggleExpandAll}
-          isBookmarked={isBookmarked}
-          onBookmarkToggle={onBookmarkToggle}
-          onClose={onClose}
-          hideCloseButton={true}
-        />
-      </DraggableModalWrapper>
-    );
-  }
-
-  return (
-    <div className="fixed inset-0 modal-overlay z-50 flex items-center justify-center p-4">
-      <div className="modal-glass rounded-xl max-w-5xl w-full max-h-[90vh] overflow-hidden flex flex-col shadow-lg">
-        <GuidelineModalContent 
-          modalData={modalData}
-          config={config}
-          expandedSections={expandedSections}
-          expandAll={expandAll}
-          toggleSection={toggleSection}
-          toggleExpandAll={toggleExpandAll}
-          isBookmarked={isBookmarked}
-          onBookmarkToggle={onBookmarkToggle}
-          onClose={onClose}
-        />
-      </div>
-    </div>
-  );
-} 

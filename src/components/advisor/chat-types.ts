@@ -1,3 +1,5 @@
+import type { ScriptedAnswer } from '@/data/demo/case';
+
 export interface ContentElementParagraph {
   element: "paragraph";
   text: string;
@@ -101,11 +103,17 @@ export interface AssistantMessageContent {
   codeInterpreterOutputFormat?: 'json' | 'csv' | 'plaintext';
   chartLoading?: boolean; // For showing chart loading placeholder
   heartbeatMessage?: string; // For showing progress during long operations
+  /** An answer from the sample patient's script, and how far into it we are. */
+  scripted?: { answer: ScriptedAnswer; ms: number };
+  failed?: boolean;
+  stopped?: boolean;
 }
 
 export interface ChatMessage {
   id: string; // Added an ID for React keys
   role: "user" | "assistant" | "system";
   content: string | AssistantMessageContent;
+  /** Part of a scripted exchange. */
+  scripted?: boolean;
   isStreaming?: boolean; // To indicate if the message is currently being streamed
 } 

@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import { Button } from '@/components/ui/button';
+import MarkLoader from '@/components/brand/MarkLoader';
 import { Play as PlayIcon, Eye as EyeIcon, Download as DownloadIcon } from '@phosphor-icons/react';
 import type { PyodideInterface } from '@/types/pyodide';
 
@@ -180,90 +181,33 @@ except Exception as e:
   }, []);
 
   return (
-    <div className="border rounded-lg p-4 bg-gradient-to-br from-well/50 to-info-soft dark:from-slate-900 dark:to-blue-950">
-      {description && (
-        <p className="text-sm text-muted-foreground mb-3">{description}</p>
-      )}
-      
-      {/* Python Code Display */}
-      <div className="bg-ink text-ok p-3 rounded-md mb-4 overflow-x-auto">
-        <pre className="text-xs font-mono whitespace-pre-wrap">{pythonCode}</pre>
-      </div>
+    <figure className="rounded-[var(--radius-lg)] bg-card p-4 shadow-card">
+      {description && <figcaption className="mb-3 text-sm text-ink-muted">{description}</figcaption>}
 
-      {/* Action Buttons (optional) */}
       {showControls && (
-        <div className="flex gap-2 mb-4">
-          <Button 
-            onClick={executeCode} 
-            disabled={loading}
-            className="bg-info hover:bg-info"
-          >
-            <PlayIcon className="w-4 h-4 mr-2" />
-            {loading ? 'Generating Chart...' : executed ? 'Re-generate Chart' : 'Execute & Render Chart'}
-          </Button>
-          
+        <div className="mb-3 flex gap-2">
+          <Button onClick={executeCode} disabled={loading} iconLeft={<PlayIcon />}>{executed ? 'Draw again' : 'Draw chart'}</Button>
           {chartUrl && (
             <>
-              <Button variant="outline" onClick={viewFullScreen}>
-                <EyeIcon className="w-4 h-4 mr-2" />
-                View Full Screen
-              </Button>
-              <Button variant="outline" onClick={downloadChart}>
-                <DownloadIcon className="w-4 h-4 mr-2" />
-                Download PNG
-              </Button>
+              <Button variant="outline" onClick={viewFullScreen} iconLeft={<EyeIcon />}>Full screen</Button>
+              <Button variant="outline" onClick={downloadChart} iconLeft={<DownloadIcon />}>Download</Button>
             </>
           )}
         </div>
       )}
 
-      {/* Error Display */}
-      {error && (
-        <div className="bg-critical-soft border border-critical-line text-critical p-3 rounded-md mb-4">
-          <strong>Error:</strong> {error}
-        </div>
+      {chartUrl ? (
+        <Image src={chartUrl} alt="Chart made by the assistant" width={800} height={600} className="h-auto w-full" unoptimized />
+      ) : error ? (
+        <p className="text-sm text-ink-muted" title={error}>The chart could not be drawn.</p>
+      ) : (
+        <p role="status" aria-label="Drawing the chart" className="flex h-40 items-center justify-center"><MarkLoader size={24} className="text-iris" /></p>
       )}
 
-      {/* Chart Display */}
-      {chartUrl && (
-        <div className="table-glass rounded-lg overflow-hidden shadow-sm">
-          <Image
-            src={chartUrl}
-            alt="Generated medical chart"
-            width={800}
-            height={600}
-            className="w-full h-auto"
-            unoptimized={true}
-          />
-        </div>
-      )}
-
-      {/* Placeholder while awaiting chart generation */}
-      {!chartUrl && (loading || !executed) && (
-        <div className="flex items-center justify-center h-64">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-info/30"></div>
-          <span className="ml-2 text-sm text-muted-foreground">
-            {loading ? 'Generating chart...' : 'Preparing chart...'}
-          </span>
-        </div>
-      )}
-
-      {/* Loading State */}
-      {loading && (
-        <div className="flex items-center justify-center py-8">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-info/30"></div>
-          <span className="ml-2 text-sm text-muted-foreground">
-            {pyodide ? 'Executing Python code...' : 'Loading Python environment...'}
-          </span>
-        </div>
-      )}
-
-      {/* Success State */}
-      {executed && chartUrl && (
-        <div className="text-sm text-ok mt-2 flex items-center">
-          ✓ Chart generated successfully! Use the buttons above to view or download.
-        </div>
-      )}
-    </div>
+      <details className="mt-2 text-[0.8125rem] text-ink-muted">
+        <summary className="cursor-pointer py-1">Code</summary>
+        <pre className="data-mono mt-1 overflow-x-auto whitespace-pre-wrap rounded-xl bg-well p-3 text-xs text-ink">{pythonCode}</pre>
+      </details>
+    </figure>
   );
-} 
+}

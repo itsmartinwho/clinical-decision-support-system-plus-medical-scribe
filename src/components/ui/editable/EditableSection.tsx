@@ -125,13 +125,17 @@ export default function EditableSection({
       onMouseLeave={() => setIsHovered(false)}
     >
       {/* Edit Button (appears on hover when not editing) */}
-      {!isEditing && !disabled && showEditButton && isHovered && (
+      {!isEditing && !disabled && showEditButton && (
         <Button
           variant="ghost"
           size="sm"
           onClick={onEdit}
-          className="absolute top-2 right-2 z-10 h-8 w-8 p-0 opacity-80 hover:opacity-100 bg-card border border-border"
+          className={cn(
+            "absolute right-0 top-0 z-10 h-9 w-9 border border-border bg-card p-0 focus-visible:opacity-100 [@media(hover:none)]:opacity-100",
+            isHovered ? "opacity-100" : "opacity-0",
+          )}
           title="Edit"
+          aria-label="Edit"
         >
           <PencilSimple className="h-4 w-4" />
         </Button>

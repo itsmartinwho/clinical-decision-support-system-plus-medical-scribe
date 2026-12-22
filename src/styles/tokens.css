@@ -1,26 +1,27 @@
 :root {
   /* ------------------------------------------------------------------
-     The palette. A warm grey canvas, white surfaces lifted by a soft
-     shadow, near-black ink, and one accent, iris, for everything that can
-     be pressed, selected or focused. Three semantic colours carry state:
+     The palette. A pale mint canvas lit from a few sides (.field), glass and
+     white surfaces, green-black ink, and one accent, a deep green, for
+     everything that can be pressed, selected or focused. (Its variable names
+     are the older --blue and iris.) Three semantic colours carry state:
        sage    done, normal, within range
        amber   flagged, needs a look
        red     critical
-     The navigation rail is ink. Every text pairing is WCAG AA or better.
+     Every text pairing is WCAG AA or better.
      ------------------------------------------------------------------ */
-  --paper: 48 17% 94%;        /* #F3F2EE  the canvas */
+  --paper: 150 27% 97%;  /* #F5FAF8  the canvas */
   --card: 0 0% 100%;          /* #FFFFFF  surfaces */
-  --well: 45 18% 96%;         /* #F6F5F2  wells, hover */
-  --ink: 223 14% 10%;         /* #15171C  text (16:1 on the canvas) */
-  --ink-2: 225 9% 26%;        /* #3D4049 */
-  --muted-ink: 222 6% 43%;    /* #666A73  secondary text (4.8:1) */
-  --hairline: 40 12% 89%;     /* #E7E4DF  rules, card edges */
-  --input-border: 42 5% 53%;  /* #8E8A81  form edges (3:1) */
+  --well: 153 24% 95%;  /* #EFF5F3  wells, hover */
+  --ink: 161 33% 9%;  /* #10201B  text */
+  --ink-2: 159 11% 27%;  /* #3D4C47 */
+  --muted-ink: 156 8% 38%;  /* #59695F  secondary text (5.6:1) */
+  --hairline: 155 16% 88%;  /* #DCE5E1  rules, card edges */
+  --input-border: 156 8% 50%;  /* #758A82  form edges (3:1) */
 
-  /* The accent, iris: actions, selection, focus */
-  --blue: 245 66% 55%;        /* #4F42D8  (6.8:1 on white) */
-  --blue-soft: 244 71% 96%;   /* #EEEDFC */
-  --blue-line: 245 70% 86%;   /* #CCC7F5 */
+  /* The accent: actions, selection, focus */
+  --blue: 161 54% 24%;  /* #1C5F4A  (7.4:1 on white) */
+  --blue-soft: 153 40% 92%;  /* #E2F3EB */
+  --blue-line: 154 34% 76%;  /* #ADD7C4 */
 
   --sage: 151 55% 30%;        /* #23774F */
   --sage-soft: 148 35% 93%;   /* #E6F3EC */
@@ -30,18 +31,20 @@
   --amber-soft: 38 83% 93%;   /* #FCF1DE */
   --amber-line: 38 74% 74%;   /* #EFCB8A */
 
-  --red: 6 67% 45%;           /* #BE3426 */
+  --red: 7 67% 42%;  /* #B33423 */
   --red-soft: 8 79% 94%;      /* #FCE8E5 */
   --red-line: 8 71% 82%;      /* #F1B8AF */
 
-  /* The navigation rail */
-  --rail: 223 15% 9%;         /* #14161B */
+  /* Dark surfaces */
+  --rail: 161 33% 9%;  /* #10201B */
   --rail-ink: 223 10% 73%;    /* #B4B8C2 */
   --rail-muted: 222 8% 57%;   /* #8A8F9B */
 
   /* Depth: surfaces sit on the canvas by a soft shadow, floating ones higher */
-  --shadow-card: 0 1px 2px hsl(223 14% 10% / 0.04), 0 4px 14px -6px hsl(223 14% 10% / 0.08);
-  --shadow-float: 0 2px 6px hsl(223 14% 10% / 0.06), 0 24px 48px -16px hsl(223 14% 10% / 0.22);
+  --shadow-card: 0 1px 2px hsl(161 40% 14% / 0.04), 0 4px 14px -6px hsl(161 40% 14% / 0.08);
+  --shadow-float: 0 2px 6px hsl(161 40% 14% / 0.06), 0 24px 48px -16px hsl(161 40% 14% / 0.22);
+  /* the nearest thing on the screen: an alert, over the transcript */
+  --shadow-lift: 0 3px 8px hsl(161 40% 14% / 0.08), 0 14px 28px -8px hsl(161 40% 14% / 0.2), 0 44px 70px -24px hsl(161 40% 14% / 0.42);
 
   /* Older names, resolved to the palette */
   --custom-blue-teal: var(--blue);
@@ -50,9 +53,9 @@
   --surface-1: var(--card);
   --surface-2: var(--well);
   --surface-3: var(--hairline);
-  --shadow: 223 14% 10%;
+  --shadow: 161 40% 14%;
 
-  --radius-lg: 1rem;
+  --radius-lg: 1.25rem;
 
   --motion-fast: 120ms;
   --motion-medium: 200ms;

@@ -1,41 +1,30 @@
 'use client';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { createPortal } from "react-dom";
-import type { Patient, Encounter, EncounterDetailsWrapper, Treatment, LabResult, Diagnosis, ClinicalTrial } from "@/lib/types";
+import type { Patient, Encounter, EncounterDetailsWrapper } from "@/lib/types";
 import { Button } from "@/components/ui/button";
-import { Eye, Trash, CircleNotch, Play as PlayIcon, Stop as StopIcon } from '@phosphor-icons/react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import RenderDetailTable from "@/components/ui/RenderDetailTable";
-import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ArrowsOutSimple, CalendarBlank, CircleNotch, ClipboardText, Flask, Microphone, NotePencil, PaperPlaneTilt, PencilLine, Pill, Play as PlayIcon, Stethoscope, Stop as StopIcon, Trash } from '@phosphor-icons/react';
 import { useDifferentialDiagnoses } from '@/hooks/useDifferentialDiagnoses';
 import DifferentialDiagnosesList from '@/components/diagnosis/DifferentialDiagnosesList';
 import { 
   EditableTextField, 
   EditableDateTimeField, 
   EditableTable, 
-  EditableArrayField, 
   SOAPNoteEditor, 
   TranscriptEditorModal 
 } from '@/components/ui/editable';
 import { RichTreatmentEditor } from '@/components/ui/rich-treatment-editor';
 import { useRichContentEditor } from '@/hooks/useRichContentEditor';
+import Fold from './Fold';
 import PriorAuthorizationForm from '@/components/forms/PriorAuthorizationForm';
 import ReferralForm from '@/components/forms/ReferralForm';
 import { useEditableEncounterFields } from '@/hooks/useEditableEncounterFields';
 import { useUnsavedChangesWarning } from '@/hooks/useUnsavedChangesWarning';
 import { toast } from '@/hooks/use-toast';
-import Section from '@/components/ui/section';
-import { Badge } from '@/components/ui/badge';
-import { ScrollArea } from '@/components/ui/scroll-area';
 
-import { cn } from '@/lib/utils';
 import { supabaseDataService } from '@/lib/supabaseDataService';
-import { format } from 'date-fns';
 import { RichTextEditor, type RichTextEditorRef } from '@/components/ui/rich-text-editor';
 import { AudioWaveform } from '@/components/ui/AudioWaveform';
 import { openDeepgramSocket, TranscriptionUnavailableError } from '@/lib/deepgram';
-import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger, AlertDialogCancel, AlertDialogAction } from '@/components/ui/alert-dialog';
 import TranscriptView from '@/components/transcript/TranscriptView';
 import TranscriptModeToggle from '@/components/transcript/TranscriptModeToggle';
 
@@ -54,7 +43,6 @@ export default function ConsolidatedConsultationTab({
   onDeleteEncounter,
   autoStartTranscription = false
 }: ConsolidatedConsultationTabProps) {
-  const [showTranscriptPanel, setShowTranscriptPanel] = useState(false);
   const [showTranscriptModal, setShowTranscriptModal] = useState(false);
 
   // Initialize editable fields hook
@@ -400,151 +388,137 @@ export default function ConsolidatedConsultationTab({
     };
   }, [cleanupAllAudioResources]);
 
-  if (!patient) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <p className="text-muted-foreground text-center">No patient data available.</p>
-      </div>
-    );
-  }
+  if (!patient || !selectedEncounter) return null;
 
-  if (!selectedEncounter) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="text-center space-y-2">
-          <p className="text-muted-foreground">No consultation selected.</p>
-          <p className="text-sm text-muted-foreground/60">Please select a consultation from the dropdown above.</p>
-        </div>
-      </div>
-    );
-  }
-
-  // Find the encounter details for the selected encounter
   const encounterDetails = allEncounters?.find(ew => ew.encounter.id === selectedEncounter.id);
   const { diagnoses = [], labResults = [] } = encounterDetails || {};
-
-  // Mock trials data - same as TrialsTab
-  const MOCK_TRIALS_DATA: Record<string, { id: string; title: string; distance: string; fit: number }[]> = {
-    "1": [
-      { id: "NCT055123", title: "Abatacept vs Placebo in Early RA", distance: "12 mi", fit: 0.82, },
-      { id: "NCT061987", title: "JAK Inhibitor Tofacitinib Long-Term Safety", distance: "32 mi", fit: 0.77, },
-    ],
-  };
-  const trialRows = MOCK_TRIALS_DATA[patient.id] || [];
-
-  // Prior auth data - similar to PriorAuthTab logic
-  const medicationForAuth = selectedEncounter.treatments?.[0]?.drug || "N/A";
-  const diagnosisForAuth = diagnoses?.[0]?.description || "N/A";
-  const diagnosisCodeForAuth = diagnoses?.[0]?.code || "N/A";
-  const justificationForAuth = selectedEncounter.priorAuthJustification || "No specific justification provided for this encounter.";
+  const treatments = selectedEncounter.treatments || [];
+  const unsigned = !!selectedEncounter.extra_data?.unsigned;
+  const count = (n: number, one: string, many = `${one}s`) => (n ? `${n} ${n === 1 ? one : many}` : 'None');
 
   return (
-    <div className="space-y-6">
-      {/* Encounter Header */}
-      <div className="rounded-[var(--radius-lg)] border border-border bg-card p-5 space-y-4 sm:p-6">
-        <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-          <h2 className="font-display text-xl text-ink">
-            Consultation Details
-          </h2>
-          <span className="data-mono break-all text-xs text-muted-foreground sm:text-right">
-            {selectedEncounter.encounterIdentifier}
+    <div>
+      {unsigned ? (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-flag-soft px-4 py-2.5">
+          <span className="flex items-center gap-2 text-sm font-medium text-flag">
+            <PencilLine size={17} aria-hidden /> Note not signed
           </span>
+          <Button size="sm" onClick={() => supabaseDataService.signNote(patient.id, selectedEncounter.id)}>
+            Sign note
+          </Button>
         </div>
-        
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="space-y-2">
-            <h3 className="label-caps">Scheduled Start</h3>
-            <EditableDateTimeField
-              value={selectedEncounter.scheduledStart || ''}
-              onSave={(value) => updateField('scheduledStart', value)}
-              displayClassName="text-sm"
-            />
-          </div>
-          
-          <div className="space-y-2">
-            <h3 className="label-caps">Scheduled End</h3>
-            <EditableDateTimeField
-              value={selectedEncounter.scheduledEnd || ''}
-              onSave={(value) => updateField('scheduledEnd', value)}
-              displayClassName="text-sm"
-            />
-          </div>
-          
-          <div className="space-y-2">
-            <h3 className="label-caps">Actual Start</h3>
-            <EditableDateTimeField
-              value={selectedEncounter.actualStart || ''}
-              onSave={(value) => updateField('actualStart', value)}
-              displayClassName="text-sm"
-            />
-          </div>
-          
-          <div className="space-y-2">
-            <h3 className="label-caps">Actual End</h3>
-            <EditableDateTimeField
-              value={selectedEncounter.actualEnd || ''}
-              onSave={(value) => updateField('actualEnd', value)}
-              displayClassName="text-sm"
-            />
-          </div>
-        </div>
-        
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="space-y-2">
-            <h3 className="label-caps">Reason for Visit</h3>
-            <EditableTextField
-              value={selectedEncounter.reasonDisplayText || selectedEncounter.reasonCode || ''}
-              onSave={(value) => updateField('reasonDisplayText', value)}
-              placeholder="Enter reason for consultation"
-              multiline
-              displayClassName="text-sm"
-            />
-          </div>
-          
-          <div className="space-y-2">
-            <h3 className="label-caps">Insurance Status</h3>
-            <EditableTextField
-              value={selectedEncounter.insuranceStatus || ''}
-              onSave={(value) => updateField('insuranceStatus', value)}
-              placeholder="Enter insurance status"
-              displayClassName="text-sm"
-            />
-          </div>
-        </div>
-      </div>
+      ) : null}
 
-      {/* Transcript: a conversation to read, or text to edit */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex flex-wrap items-center justify-between gap-3">
-            Live Transcription
-            <div className="flex flex-wrap items-center gap-2 font-sans text-sm">
-              {!isTranscribing && transcriptText ? (
-                <TranscriptModeToggle mode={transcriptMode} onChange={setTranscriptMode} />
-              ) : null}
-              <Button
-                variant={isTranscribing ? "destructive" : "default"}
-                size="sm"
-                onClick={isTranscribing ? stopTranscriptionAndSave : startTranscription}
-                disabled={isPaused}
-                iconLeft={isTranscribing ? <StopIcon /> : <PlayIcon />}
-              >
-                {isTranscribing ? 'Stop & Save' : 'Start Recording'}
+      <Fold title="Note" icon={NotePencil} defaultOpen hint={selectedEncounter.soapNote ? null : 'Empty'}>
+        <SOAPNoteEditor
+          soapNote={selectedEncounter.soapNote || ''}
+          onSave={(value) => updateField('soapNote', value)}
+        />
+      </Fold>
+
+      <Fold title="Diagnoses" icon={Stethoscope} hint={diagnoses.map((d) => d.description).join(', ') || 'None'}>
+        {diagnosisRichContent.content ? (
+          <RichTreatmentEditor
+            content={diagnosisRichContent.content}
+            onSave={diagnosisRichContent.saveContent}
+            isDemo={false}
+            label="Clinical Diagnosis"
+          />
+        ) : diagnosisRichContent.isLoading ? (
+          <Loading what="diagnosis" />
+        ) : (
+          <ul className="space-y-2">
+            {diagnoses.map((dx, index) => (
+              <li key={`${index}-${dx.code}`} className="flex items-baseline justify-between gap-3 text-[0.9375rem] text-ink">
+                {dx.description || 'No description'}
+                {dx.code ? <span className="data-mono shrink-0 text-xs text-muted-foreground">{dx.code}</span> : null}
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <div className="mt-5">
+          {differentialDiagnosesError ? (
+            <p className="mb-3 rounded-md bg-critical-soft p-3 text-sm text-critical">
+              Could not load differential diagnoses: {differentialDiagnosesError}
+            </p>
+          ) : null}
+          <DifferentialDiagnosesList
+            diagnoses={differentialDiagnoses || []}
+            isLoading={isLoadingDifferentials}
+            isEditable={true}
+            onAddDiagnosis={addDifferentialDiagnosis}
+            onSaveDiagnosis={(diagnosis, index) => updateDifferentialDiagnosis(index, diagnosis)}
+            onDeleteDiagnosis={deleteDifferentialDiagnosis}
+            className="w-full"
+          />
+        </div>
+      </Fold>
+
+      <Fold title="Treatments" icon={Pill} hint={count(treatments.length, 'treatment')}>
+        {treatmentRichContent.content ? (
+          <RichTreatmentEditor
+            content={treatmentRichContent.content}
+            onSave={treatmentRichContent.saveContent}
+            isDemo={false}
+            label="Treatment Plans"
+          />
+        ) : treatmentRichContent.isLoading ? (
+          <Loading what="treatment plan" />
+        ) : (
+          <EditableTable
+            label=""
+            className="border-0 bg-transparent shadow-none [&>div]:px-0 [&>div]:pt-0"
+            treatments={treatments}
+            onSave={(value) => updateField('treatments', value)}
+          />
+        )}
+      </Fold>
+
+      <Fold title="Labs" icon={Flask} hint={count(labResults.length, 'result')}>
+        {labResults.length ? (
+          <ul className="divide-y divide-hairline">
+            {labResults.map((lab, i) => (
+              <li key={`${lab.name}-${i}`} className="flex flex-wrap items-baseline gap-x-3 py-2 text-[0.9375rem]">
+                <span className="min-w-0 flex-1 text-ink">{lab.name}</span>
+                <span className="font-semibold tabular-nums text-ink">{lab.value} {lab.units}</span>
+                {lab.referenceRange ? <span className="text-[0.8125rem] text-muted-foreground">{lab.referenceRange}</span> : null}
+                {lab.flag ? <span className="rounded-full bg-critical-soft px-2 py-0.5 text-xs font-medium text-critical">{lab.flag === 'H' ? 'High' : lab.flag === 'L' ? 'Low' : lab.flag}</span> : null}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted-foreground">No results from this visit</p>
+        )}
+      </Fold>
+
+      {/* A conversation to read, or text to edit */}
+      <Fold
+        title="Transcript"
+        icon={Microphone}
+        hint={isTranscribing ? 'Recording' : transcriptText ? null : 'Empty'}
+        forceOpen={isTranscribing || autoStartTranscription}
+      >
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <Button
+            variant={isTranscribing ? "destructive" : "secondary"}
+            size="sm"
+            onClick={isTranscribing ? stopTranscriptionAndSave : startTranscription}
+            disabled={isPaused}
+            iconLeft={isTranscribing ? <StopIcon /> : <PlayIcon />}
+          >
+            {isTranscribing ? 'Stop and save' : 'Record'}
+          </Button>
+          {!isTranscribing && transcriptText ? (
+            <>
+              <TranscriptModeToggle mode={transcriptMode} onChange={setTranscriptMode} />
+              <Button variant="ghost" size="icon" onClick={() => setShowTranscriptModal(true)} aria-label="Full transcript" title="Full transcript">
+                <ArrowsOutSimple />
               </Button>
-              {transcriptText && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setShowTranscriptModal(true)}
-                  iconLeft={<Eye />}
-                >
-                  View Full Transcript
-                </Button>
-              )}
-            </div>
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="relative min-h-[18rem] pb-20">
+            </>
+          ) : null}
+        </div>
+        <div className="relative">
           {isTranscribing || (transcriptMode === 'conversation' && transcriptText) ? (
             <TranscriptView
               className="max-h-[32rem]"
@@ -553,7 +527,7 @@ export default function ConsolidatedConsultationTab({
               followNewest={isTranscribing}
               terms={[
                 ...diagnoses.map((d) => d.description || ''),
-                ...((selectedEncounter.treatments || []) as any[]).map((t) => t?.treatment_name || t?.drug || ''),
+                ...(treatments as any[]).map((t) => t?.treatment_name || t?.drug || ''),
               ]}
             />
           ) : (
@@ -561,175 +535,28 @@ export default function ConsolidatedConsultationTab({
               ref={richTextEditorRef}
               content={transcriptText}
               onContentChange={(content) => setTranscriptText(content)}
-              placeholder="Start recording to begin live transcription, or type your consultation notes here..."
+              placeholder="Record, or type here"
               disabled={isTranscribing}
               showToolbar={!isTranscribing}
-              minHeight="200px"
-              className="h-full"
+              minHeight="140px"
             />
           )}
-
-          <div className="absolute bottom-4 left-1/2 z-10 -translate-x-1/2">
-            <AudioWaveform
-              isRecording={isTranscribing}
-              isPaused={isPaused}
-              mediaStream={audioStreamRef.current}
-              onPause={pauseTranscription}
-              onResume={resumeTranscription}
-              onStop={stopTranscriptionAndSave}
-            />
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Summary Notes (SOAP Notes) */}
-      <Card>
-        <CardHeader>
-          <CardTitle>
-            Summary Notes
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <SOAPNoteEditor
-            soapNote={selectedEncounter.soapNote || ''}
-            onSave={(value) => updateField('soapNote', value)}
-          />
-        </CardContent>
-      </Card>
-
-      {/* Diagnosis - Enhanced with Rich Content */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Diagnosis</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {/* Rich Content Diagnosis */}
-          {diagnosisRichContent.content ? (
-            <div className="mb-6">
-              <RichTreatmentEditor
-                content={diagnosisRichContent.content}
-                onSave={diagnosisRichContent.saveContent}
-                isDemo={false}
-                label="Clinical Diagnosis"
+          {isTranscribing ? (
+            <div className="mt-3 flex justify-center">
+              <AudioWaveform
+                isRecording={isTranscribing}
+                isPaused={isPaused}
+                mediaStream={audioStreamRef.current}
+                onPause={pauseTranscription}
+                onResume={resumeTranscription}
+                onStop={stopTranscriptionAndSave}
               />
             </div>
-          ) : diagnosisRichContent.isLoading ? (
-            <div className="flex items-center justify-center py-8">
-              <CircleNotch className="h-6 w-6 animate-spin text-muted-foreground" />
-              <span className="ml-2 text-muted-foreground">Loading diagnosis...</span>
-            </div>
-          ) : (
-            /* Fallback to Text-only Diagnosis */
-            diagnoses.length > 0 ? (
-              <div className="space-y-4 mb-6">
-                {diagnoses.map((dx, index) => (
-                  <div key={`dx-${index}-${dx.code || 'unknown'}`} className="bg-card border border-border rounded-md p-4 space-y-3">
-                    {/* Full Diagnosis Description - prominently displayed */}
-                    <div className="space-y-2">
-                      <h4 className="text-sm font-medium text-muted-foreground uppercase tracking-wide">Diagnosis</h4>
-                      <p className="text-sm leading-relaxed">
-                        {dx.description || "No description available"}
-                      </p>
-                    </div>
-                    
-                    {/* ICD Code - displayed below */}
-                    {dx.code && (
-                      <div className="pt-2 border-t border-border/30">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">ICD Code:</span>
-                          <span className="text-sm text-muted-foreground font-mono bg-muted/50 px-2 py-1 rounded">
-                            {dx.code}
-                          </span>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="text-sm text-muted-foreground/70 mb-6">No final diagnosis recorded for this consultation</p>
-            )
-          )}
-          
-          {/* Differential Diagnoses Section */}
-          <div className="pt-6 border-t border-border/50">
-             
-             {differentialDiagnosesError ? (
-               <div className="text-sm text-critical bg-critical-soft p-3 rounded-md mb-4">
-                 Error loading differential diagnoses: {differentialDiagnosesError}
-               </div>
-             ) : null}
-             <DifferentialDiagnosesList
-                diagnoses={differentialDiagnoses || []}
-                isLoading={isLoadingDifferentials}
-                isEditable={true}
-                onAddDiagnosis={addDifferentialDiagnosis}
-                onSaveDiagnosis={(diagnosis, index) => updateDifferentialDiagnosis(index, diagnosis)}
-                onDeleteDiagnosis={deleteDifferentialDiagnosis}
-                className="w-full"
-              />
-          </div>
-        </CardContent>
-      </Card>
+          ) : null}
+        </div>
+      </Fold>
 
-      {/* Treatment - Enhanced with Rich Content */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Treatment Plans</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {/* Rich Content Treatment */}
-          {treatmentRichContent.content ? (
-            <div className="mb-6">
-              <RichTreatmentEditor
-                content={treatmentRichContent.content}
-                onSave={treatmentRichContent.saveContent}
-                isDemo={false}
-                label="Treatment Plans"
-              />
-            </div>
-          ) : treatmentRichContent.isLoading ? (
-            <div className="flex items-center justify-center py-8">
-              <CircleNotch className="h-6 w-6 animate-spin text-muted-foreground" />
-              <span className="ml-2 text-muted-foreground">Loading treatment plans...</span>
-            </div>
-          ) : (
-            /* Fallback to Basic Treatment Table */
-            <EditableTable
-              label=""
-              treatments={selectedEncounter.treatments || []}
-              onSave={(value) => updateField('treatments', value)}
-            />
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Labs */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Laboratory Results</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {labResults.length > 0 ? (
-            <RenderDetailTable 
-              title='' 
-              dataArray={labResults} 
-              headers={['Test Name', 'Value', 'Units', 'Date/Time', 'Ref. Range', 'Flag']} 
-              columnAccessors={['name', 'value', 'units', 'dateTime', 'referenceRange', 'flag']} 
-            />
-          ) : (
-            <p className="text-sm text-muted-foreground/70">No lab results recorded for this consultation</p>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Prior Authorization */}
-      <Section 
-        title="Prior Authorization" 
-        collapsible={true} 
-        defaultOpen={false}
-        collapsedSummary="Generate prior authorization forms"
-      >
+      <Fold title="Prior authorization" icon={ClipboardText}>
         <PriorAuthorizationForm
           patient={patient}
           encounter={selectedEncounter}
@@ -788,15 +615,10 @@ export default function ConsolidatedConsultationTab({
             }
           }}
         />
-      </Section>
+      </Fold>
 
       {/* Referral */}
-      <Section 
-        title="Referral" 
-        collapsible={true} 
-        defaultOpen={false}
-        collapsedSummary="Generate referral forms"
-      >
+      <Fold title="Referral" icon={PaperPlaneTilt}>
         <ReferralForm
           patient={patient}
           encounter={selectedEncounter}
@@ -853,66 +675,80 @@ export default function ConsolidatedConsultationTab({
             }
           }}
         />
-      </Section>
+      </Fold>
 
-      {/* Clinical Trials */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Clinical Trials</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {trialRows.length > 0 ? (
-            <RenderDetailTable 
-              title='' 
-              dataArray={trialRows} 
-              headers={['ID', 'Title', 'Distance', 'Fit Score']} 
-              columnAccessors={['id', 'title', 'distance', 'fit']} 
+      <Fold title="Visit details" icon={CalendarBlank}>
+        <dl className="grid gap-4 sm:grid-cols-2">
+          <Field label="Reason">
+            <EditableTextField
+              value={selectedEncounter.reasonDisplayText || selectedEncounter.reasonCode || ''}
+              onSave={(value) => updateField('reasonDisplayText', value)}
+              placeholder="Reason for the visit"
+              multiline
+              displayClassName="text-sm"
             />
-          ) : (
-            <div className="text-center space-y-2 py-8">
-              <p className="text-sm text-muted-foreground/70">No clinical trial information available for this patient</p>
-              <p className="text-sm text-muted-foreground/60">Trial recommendations will appear here based on patient diagnosis and treatment history</p>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+          </Field>
+          <Field label="Insurance">
+            <EditableTextField
+              value={selectedEncounter.insuranceStatus || ''}
+              onSave={(value) => updateField('insuranceStatus', value)}
+              placeholder="Insurance status"
+              displayClassName="text-sm"
+            />
+          </Field>
+          {([
+            ['Scheduled start', 'scheduledStart'],
+            ['Scheduled end', 'scheduledEnd'],
+            ['Actual start', 'actualStart'],
+            ['Actual end', 'actualEnd'],
+          ] as const).map(([label, key]) => (
+            <Field key={key} label={label}>
+              <EditableDateTimeField
+                value={selectedEncounter[key] || ''}
+                onSave={(value) => updateField(key, value)}
+                displayClassName="text-sm"
+              />
+            </Field>
+          ))}
+        </dl>
+        <p className="data-mono mt-4 break-all text-xs text-muted-foreground">{selectedEncounter.encounterIdentifier}</p>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="mt-3 text-critical hover:bg-critical-soft hover:text-critical"
+          onClick={() => onDeleteEncounter(selectedEncounter.id)}
+          iconLeft={<Trash />}
+        >
+          Delete visit
+        </Button>
+      </Fold>
 
-      {/* Transcript Modal */}
-      {showTranscriptModal && selectedEncounter && (
+      {showTranscriptModal && (
         <TranscriptEditorModal
           isOpen={showTranscriptModal}
           onClose={() => setShowTranscriptModal(false)}
           transcript={selectedEncounter.transcript || ''}
           onSave={(value) => updateField('transcript', value)}
-          patientName={patient?.name || 'Patient'}
+          patientName={patient.name || 'Patient'}
         />
       )}
-
-      {/* Danger Zone */}
-      <div className="space-y-4 pt-6 mt-6 border-t border-destructive/20">
-        <h2 className="font-display text-lg text-critical">Danger Zone</h2>
-        <div className="bg-destructive/10 border border-destructive/30 hover:bg-destructive/20 transition-colors rounded-lg p-4">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-            <div>
-              <h3 className="label-caps">
-                Delete This Consultation
-              </h3>
-              <p className="text-sm text-muted-foreground">
-                This will mark the consultation as deleted. It can be restored later from the &quot;All Data&quot; tab
-              </p>
-            </div>
-            <Button 
-              variant="destructive" 
-              size="sm" 
-              onClick={() => selectedEncounter && onDeleteEncounter(selectedEncounter.id)}
-              disabled={!selectedEncounter}
-            >
-              <Trash className="mr-2 h-4 w-4"/>
-              Delete Consultation
-            </Button>
-          </div>
-        </div>
-      </div>
     </div>
   );
-} 
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <dt className="mb-1 text-xs text-muted-foreground">{label}</dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}
+
+function Loading({ what }: { what: string }) {
+  return (
+    <p className="flex items-center gap-2 py-3 text-sm text-muted-foreground">
+      <CircleNotch className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden /> Loading {what}
+    </p>
+  );
+}

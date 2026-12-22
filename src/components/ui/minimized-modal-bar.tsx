@@ -35,14 +35,6 @@ export function MinimizedModalBar({ className }: MinimizedModalBarProps) {
     restoreModal(modalId);
   };
 
-  // Handle keyboard navigation
-  const handleKeyDown = (event: React.KeyboardEvent, modalId: string) => {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      handleRestoreModal(modalId);
-    }
-  };
-
   // Don't render anything if no minimized modals
   if (minimizedModals.length === 0) {
     return null;
@@ -55,45 +47,18 @@ export function MinimizedModalBar({ className }: MinimizedModalBarProps) {
         'animate-in',
         className
       )}
+      data-testid="minimized-modal-bar"
       role="toolbar"
       aria-label="Minimized modals"
     >
       {minimizedModals.map((modal) => {
-        const IconComponent = typeof modal.icon === 'function' ? modal.icon : null;
-        
+        const Icon = modal.icon && typeof modal.icon !== 'string' && typeof (modal.icon as { render?: unknown }).render !== 'undefined' || typeof modal.icon === 'function'
+          ? (modal.icon as React.ComponentType<{ className?: string }>) : null;
         return (
-          <div
-            key={modal.id}
-            className="minimized-modal-item"
-            onClick={() => handleRestoreModal(modal.id)}
-            onKeyDown={(e) => handleKeyDown(e, modal.id)}
-            role="button"
-            tabIndex={0}
-            aria-label={`Restore ${modal.title}`}
-            title={`Click to restore ${modal.title}`}
-          >
-            {/* Modal Icon */}
-            <div className="minimized-modal-icon">
-              {IconComponent && (
-                <IconComponent className="w-full h-full" />
-              )}
-              {typeof modal.icon === 'string' && (
-                <span className="text-sm">{modal.icon}</span>
-              )}
-              {!modal.icon && (
-                <div className="w-full h-full bg-card rounded-sm flex items-center justify-center">
-                  <span className="text-xs font-semibold">
-                    {modal.title.charAt(0).toUpperCase()}
-                  </span>
-                </div>
-              )}
-            </div>
-
-            {/* Modal Title */}
-            <span className="minimized-modal-title">
-              {modal.title}
-            </span>
-          </div>
+          <button key={modal.id} type="button" className="minimized-modal-item" onClick={() => handleRestoreModal(modal.id)} aria-label={`Restore ${modal.title}`} title={`Back to ${modal.title}`}>
+            <span className="minimized-modal-icon" aria-hidden>{Icon ? <Icon className="h-full w-full" /> : typeof modal.icon === 'string' ? modal.icon : modal.title.charAt(0).toUpperCase()}</span>
+            <span className="minimized-modal-title">{modal.title}</span>
+          </button>
         );
       })}
     </div>

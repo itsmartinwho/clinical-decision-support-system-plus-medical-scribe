@@ -6,19 +6,19 @@ A 2025 prototype of clinical decision support in the browser. It listens to a co
 
 The video shows the 2025 interface. Live demo, as it looks now: [foresight-cdss-mvp.vercel.app](https://foresight-cdss-mvp.vercel.app).
 
-![A patient's workspace in the current interface](docs/screenshot.jpg)
+![The review after a visit: results, the note with its sources, the diagnosis and the orders to sign](docs/screenshot.jpg)
 
 > This is a prototype, not a medical device, and not for clinical use. Every patient in it is synthetic: invented people on records from EMRBots' artificial patient dataset, with transcripts and notes generated for the prototype.
 
 ## What it does
 
-- **Scribe and notes.** A consultation is transcribed live with Deepgram's medical model, speakers separated. From the transcript it drafts a SOAP note, a diagnosis and a treatment plan, each editable in place, and drafts referral and prior authorization forms.
+- **Scribe and notes.** A consultation is transcribed live with Deepgram's medical model, speakers separated, with the alerts beside it as they are raised, each linked to the line that raised it. From the transcript it drafts a SOAP note, a diagnosis and a treatment plan, each editable in place, and drafts referral and prior authorization forms.
 - **Clinical engine.** The pipeline behind those drafts. From the transcript and the chart it ranks differential diagnoses by likelihood, settles on a primary diagnosis with a confidence, plans treatment with a decision tree, writes the SOAP note, and drafts a referral or prior authorization when one is needed. Results are stored in FHIR-shaped tables (conditions, differentials, encounters).
 - **Alerts.** While the consultation runs, each new stretch of transcript is picked up every ten seconds to be checked for drug interactions, missing labs, comorbidities, questions worth asking and diagnostic gaps, and when it ends the whole consultation goes to a reasoning model for review. Each pass is one call to OpenAI's Responses API (`OpenAIClient.processAlerts` in `src/lib/ai/gpt-models.ts`) with the patient's chart, its answer held to a schema of those alert types, and the alerts it raises are saved to the alerts table, where the alerts dashboard reads them. The ten seconds are kept in the browser (`useRealTimeAlerts` in `src/hooks/`), which sends each new stretch with the whole transcript; a pass needs nothing from the one before, so the passes run on serverless functions as they do on one long-running server.
 - **Advisor.** A chat for clinical questions that can take a patient's chart as context, and writes and runs Python (OpenAI's Code Interpreter) to draw charts.
-- **Pseudo-EMR.** A dashboard of upcoming consultations, a patient list, and a workspace per patient with encounters, diagnoses, labs and everything else in one view. There is also a searchable library of clinical guidelines (USPSTF, NICE, NCI PDQ, RxNorm).
+- **Pseudo-EMR.** The day's visits and what needs the doctor, a patient list, and a chart per patient: alerts, problems, medicines, allergies, each lab as a trend against its range, and past visits. There is also a searchable library of clinical guidelines (USPSTF, NICE, NCI PDQ, RxNorm).
 
-On first visit the dashboard offers a guided demo, which plays back a consultation with the seed patient.
+The Demo button, on every page, plays one invented patient's visit from transcript to signed note, then asks the advisor about her. It needs no keys and costs nothing.
 
 ## Stack
 

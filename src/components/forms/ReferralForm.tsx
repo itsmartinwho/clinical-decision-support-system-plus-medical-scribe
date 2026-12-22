@@ -1,12 +1,12 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { DownloadAction, FieldLabel, FormSection, StillNeeded } from '@/components/forms/FormParts';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
-import { DownloadSimple, Warning, CheckCircle, Plus, X } from '@phosphor-icons/react';
+import { Plus, X } from '@phosphor-icons/react';
 import FHIRResourceSelector from '@/components/ui/FHIRResourceSelector';
 import { EditableTextField } from '@/components/ui/editable';
 import { ReferralService, REFERRAL_RESOURCE_TYPES, SPECIALTY_TYPES } from '@/lib/forms/referralService';
@@ -21,6 +21,8 @@ interface ReferralFormProps {
   labResults?: LabResult[];
   onSave: (data: ReferralFormData) => Promise<void>;
   onGeneratePDF: (data: ReferralFormData) => Promise<void>;
+  /** Where the download goes: the dialog's footer. */
+  actionsSlot?: HTMLElement | null;
 }
 
 export default function ReferralForm({
@@ -29,7 +31,8 @@ export default function ReferralForm({
   diagnoses,
   labResults = [],
   onSave,
-  onGeneratePDF
+  onGeneratePDF,
+  actionsSlot,
 }: ReferralFormProps) {
   const [formData, setFormData] = useState<ReferralFormData>(() =>
     ReferralService.autoPopulateForm(patient || {} as Patient, encounter || {} as Encounter, diagnoses || [], labResults)
@@ -135,34 +138,7 @@ export default function ReferralForm({
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-xl font-semibold text-foreground flex items-center justify-between">
-          Referral
-          <div className="flex items-center gap-2">
-            {isFormValid ? (
-              <CheckCircle className="h-5 w-5 text-ok" />
-            ) : (
-              <Warning className="h-5 w-5 text-flag" />
-            )}
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleGeneratePDF}
-              disabled={!isFormValid || isGeneratingPDF}
-              className="flex items-center gap-2"
-            >
-              {isGeneratingPDF ? (
-                <div className="animate-spin h-4 w-4 border-2 border-current border-t-transparent rounded-full" />
-              ) : (
-                <DownloadSimple className="h-4 w-4" />
-              )}
-              Download
-            </Button>
-          </div>
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-6">
+    <div className="space-y-6">
         {/* FHIR Resource Type Selector */}
         <FHIRResourceSelector
           value={formData.resourceType}
@@ -172,42 +148,37 @@ export default function ReferralForm({
         />
 
         {/* Patient Information */}
-        <div className="space-y-4">
-          <h3 className="text-lg font-medium text-foreground">Patient Information</h3>
+        <FormSection title="Patient information">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-muted-foreground mb-1">
-                Patient Name *
-              </label>
-              <Input
+              <FieldLabel htmlFor="ref-patient-name">Patient name *</FieldLabel>
+              <Input id="ref-patient-name"
                 value={formData.patientInformation.name}
                 onChange={(e) => handleInputChange('patientInformation', 'name', e.target.value)}
                 placeholder="Enter patient name"
                 className={errors.patientName ? "border-destructive" : ""}
               />
               {errors.patientName && (
-                <p className="text-xs text-destructive mt-1">{errors.patientName}</p>
+                <p className="mt-1 text-sm text-critical">{errors.patientName}</p>
               )}
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-muted-foreground mb-1">
-                Date of Birth *
-              </label>
-              <Input
+              <FieldLabel htmlFor="ref-date-of-birth">Date of birth *</FieldLabel>
+              <Input id="ref-date-of-birth"
                 type="date"
                 value={formData.patientInformation.dateOfBirth}
                 onChange={(e) => handleInputChange('patientInformation', 'dateOfBirth', e.target.value)}
                 className={errors.dateOfBirth ? "border-destructive" : ""}
               />
               {errors.dateOfBirth && (
-                <p className="text-xs text-destructive mt-1">{errors.dateOfBirth}</p>
+                <p className="mt-1 text-sm text-critical">{errors.dateOfBirth}</p>
               )}
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-muted-foreground mb-1">Gender</label>
-              <Input
+              <FieldLabel htmlFor="ref-gender">Gender</FieldLabel>
+              <Input id="ref-gender"
                 value={formData.patientInformation.gender}
                 onChange={(e) => handleInputChange('patientInformation', 'gender', e.target.value)}
                 placeholder="Enter gender"
@@ -215,8 +186,8 @@ export default function ReferralForm({
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-muted-foreground mb-1">Contact Phone</label>
-              <Input
+              <FieldLabel htmlFor="ref-contact-phone">Contact phone</FieldLabel>
+              <Input id="ref-contact-phone"
                 value={formData.patientInformation.contactPhone}
                 onChange={(e) => handleInputChange('patientInformation', 'contactPhone', e.target.value)}
                 placeholder="Enter contact phone"
@@ -224,8 +195,8 @@ export default function ReferralForm({
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-muted-foreground mb-1">Insurance</label>
-              <Input
+              <FieldLabel htmlFor="ref-insurance">Insurance</FieldLabel>
+              <Input id="ref-insurance"
                 value={formData.patientInformation.insurance}
                 onChange={(e) => handleInputChange('patientInformation', 'insurance', e.target.value)}
                 placeholder="Enter insurance information"
@@ -233,57 +204,46 @@ export default function ReferralForm({
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-muted-foreground mb-1">Address</label>
-              <Input
+              <FieldLabel htmlFor="ref-address">Address</FieldLabel>
+              <Input id="ref-address"
                 value={formData.patientInformation.address}
                 onChange={(e) => handleInputChange('patientInformation', 'address', e.target.value)}
                 placeholder="Enter patient address"
               />
             </div>
           </div>
-        </div>
+        </FormSection>
 
         {/* Referring Provider Information */}
-        <div className="space-y-4">
-          <h3 className="text-lg font-medium text-foreground">Referring Provider Information</h3>
+        <FormSection title="Referring provider information">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-muted-foreground mb-1">
-                Provider Name
-                {errors.providerName && (
-                  <span className="text-flag ml-1">⚠</span>
-                )}
-              </label>
-              <Input
+              <FieldLabel htmlFor="ref-provider-name" missing={!!errors.providerName}>Provider name</FieldLabel>
+              <Input id="ref-provider-name"
                 value={formData.referringProvider.name}
                 onChange={(e) => handleInputChange('referringProvider', 'name', e.target.value)}
                 placeholder="Enter provider name"
               />
               {errors.providerName && (
-                <p className="text-xs text-flag mt-1">{errors.providerName}</p>
+                <p className="mt-1 text-sm text-flag">{errors.providerName}</p>
               )}
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-muted-foreground mb-1">
-                NPI Number
-                {errors.providerNPI && (
-                  <span className="text-flag ml-1">⚠</span>
-                )}
-              </label>
-              <Input
+              <FieldLabel htmlFor="ref-npi-number" missing={!!errors.providerNPI}>NPI number</FieldLabel>
+              <Input id="ref-npi-number"
                 value={formData.referringProvider.npi}
                 onChange={(e) => handleInputChange('referringProvider', 'npi', e.target.value)}
                 placeholder="Enter NPI number"
               />
               {errors.providerNPI && (
-                <p className="text-xs text-flag mt-1">{errors.providerNPI}</p>
+                <p className="mt-1 text-sm text-flag">{errors.providerNPI}</p>
               )}
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-muted-foreground mb-1">Facility</label>
-              <Input
+              <FieldLabel htmlFor="ref-facility">Facility</FieldLabel>
+              <Input id="ref-facility"
                 value={formData.referringProvider.facility}
                 onChange={(e) => handleInputChange('referringProvider', 'facility', e.target.value)}
                 placeholder="Enter facility name"
@@ -291,8 +251,8 @@ export default function ReferralForm({
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-muted-foreground mb-1">Contact Phone</label>
-              <Input
+              <FieldLabel htmlFor="ref-contact-phone-2">Contact phone</FieldLabel>
+              <Input id="ref-contact-phone-2"
                 value={formData.referringProvider.contactPhone}
                 onChange={(e) => handleInputChange('referringProvider', 'contactPhone', e.target.value)}
                 placeholder="Enter contact phone"
@@ -300,24 +260,21 @@ export default function ReferralForm({
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-muted-foreground mb-1">Contact Email</label>
-              <Input
+              <FieldLabel htmlFor="ref-contact-email">Contact email</FieldLabel>
+              <Input id="ref-contact-email"
                 value={formData.referringProvider.contactEmail}
                 onChange={(e) => handleInputChange('referringProvider', 'contactEmail', e.target.value)}
                 placeholder="Enter contact email"
               />
             </div>
           </div>
-        </div>
+        </FormSection>
 
         {/* Specialist Information */}
-        <div className="space-y-4">
-          <h3 className="text-lg font-medium text-foreground">Specialist Information</h3>
+        <FormSection title="Specialist information">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-muted-foreground mb-1">
-                Specialty Type *
-              </label>
+              <FieldLabel>Specialty type *</FieldLabel>
               <Select
                 value={formData.specialist.type}
                 onValueChange={(value) => handleInputChange('specialist', 'type', value)}
@@ -334,46 +291,38 @@ export default function ReferralForm({
                 </SelectContent>
               </Select>
               {errors.specialtyType && (
-                <p className="text-xs text-destructive mt-1">{errors.specialtyType}</p>
+                <p className="mt-1 text-sm text-critical">{errors.specialtyType}</p>
               )}
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-muted-foreground mb-1">
-                Preferred Facility
-                {errors.specialistFacility && (
-                  <span className="text-flag ml-1">⚠</span>
-                )}
-              </label>
-              <Input
+              <FieldLabel htmlFor="ref-preferred-facility" missing={!!errors.specialistFacility}>Preferred facility</FieldLabel>
+              <Input id="ref-preferred-facility"
                 value={formData.specialist.facility}
                 onChange={(e) => handleInputChange('specialist', 'facility', e.target.value)}
                 placeholder="Enter preferred facility"
               />
               {errors.specialistFacility && (
-                <p className="text-xs text-flag mt-1">{errors.specialistFacility}</p>
+                <p className="mt-1 text-sm text-flag">{errors.specialistFacility}</p>
               )}
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-muted-foreground mb-1">Preferred Provider</label>
-              <Input
+              <FieldLabel htmlFor="ref-preferred-provider">Preferred provider</FieldLabel>
+              <Input id="ref-preferred-provider"
                 value={formData.specialist.preferredProvider}
                 onChange={(e) => handleInputChange('specialist', 'preferredProvider', e.target.value)}
                 placeholder="Enter preferred provider name"
               />
             </div>
           </div>
-        </div>
+        </FormSection>
 
         {/* Referral Reason */}
-        <div className="space-y-4">
-          <h3 className="text-lg font-medium text-foreground">Referral Reason</h3>
+        <FormSection title="Referral reason">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-muted-foreground mb-1">
-                Primary Diagnosis *
-              </label>
+              <FieldLabel>Primary diagnosis *</FieldLabel>
               <EditableTextField
                 value={formData.referralReason.diagnosis}
                 onSave={async (value) => Promise.resolve(handleInputChange('referralReason', 'diagnosis', value))}
@@ -381,13 +330,13 @@ export default function ReferralForm({
                 displayClassName={errors.diagnosis ? "text-destructive" : "text-sm"}
               />
               {errors.diagnosis && (
-                <p className="text-xs text-destructive mt-1">{errors.diagnosis}</p>
+                <p className="mt-1 text-sm text-critical">{errors.diagnosis}</p>
               )}
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-muted-foreground mb-1">ICD-10 Code</label>
-              <Input
+              <FieldLabel htmlFor="ref-icd-10-code">ICD-10 code</FieldLabel>
+              <Input id="ref-icd-10-code"
                 value={formData.referralReason.diagnosisCode}
                 onChange={(e) => handleInputChange('referralReason', 'diagnosisCode', e.target.value)}
                 placeholder="Enter ICD-10 code"
@@ -395,9 +344,7 @@ export default function ReferralForm({
             </div>
 
             <div className="sm:col-span-2">
-              <label className="block text-sm font-medium text-muted-foreground mb-1">
-                Reason for Referral *
-              </label>
+              <FieldLabel>Reason for referral *</FieldLabel>
               <EditableTextField
                 value={formData.referralReason.reasonForReferral}
                 onSave={async (value) => Promise.resolve(handleInputChange('referralReason', 'reasonForReferral', value))}
@@ -406,12 +353,12 @@ export default function ReferralForm({
                 displayClassName={errors.reasonForReferral ? "text-destructive" : "text-sm"}
               />
               {errors.reasonForReferral && (
-                <p className="text-xs text-destructive mt-1">{errors.reasonForReferral}</p>
+                <p className="mt-1 text-sm text-critical">{errors.reasonForReferral}</p>
               )}
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-muted-foreground mb-1">Urgency Level</label>
+              <FieldLabel>Urgency level</FieldLabel>
               <Select
                 value={formData.referralReason.urgency}
                 onValueChange={(value) => handleInputChange('referralReason', 'urgency', value)}
@@ -427,19 +374,13 @@ export default function ReferralForm({
               </Select>
             </div>
           </div>
-        </div>
+        </FormSection>
 
         {/* Clinical Information */}
-        <div className="space-y-4">
-          <h3 className="text-lg font-medium text-foreground">Clinical Information</h3>
+        <FormSection title="Clinical information">
           
           <div>
-            <label className="block text-sm font-medium text-muted-foreground mb-1">
-              History of Present Illness
-              {errors.clinicalHistory && (
-                <span className="text-flag ml-1">⚠</span>
-              )}
-            </label>
+            <FieldLabel missing={!!errors.clinicalHistory}>History of present illness</FieldLabel>
             <EditableTextField
               value={formData.clinicalInformation.historyOfPresentIllness}
               onSave={async (value) => Promise.resolve(handleInputChange('clinicalInformation', 'historyOfPresentIllness', value))}
@@ -448,44 +389,43 @@ export default function ReferralForm({
               displayClassName="text-sm"
             />
             {errors.clinicalHistory && (
-              <p className="text-xs text-flag mt-1">{errors.clinicalHistory}</p>
+              <p className="mt-1 text-sm text-flag">{errors.clinicalHistory}</p>
             )}
           </div>
 
           {/* Current Medications */}
           <div>
-            <label className="block text-sm font-medium text-muted-foreground mb-1">Current Medications</label>
+            <FieldLabel>Current medications</FieldLabel>
             <div className="flex flex-wrap gap-2 min-h-8">
               {formData.clinicalInformation.currentMedications.map((medication, index) => (
-                <Badge key={index} variant="outline" className="text-xs">
+                <Badge key={index} variant="outline" className="text-sm">
                   {medication}
                 </Badge>
               ))}
               {formData.clinicalInformation.currentMedications.length === 0 && (
-                <span className="text-sm text-muted-foreground italic">No current medications</span>
+                <span className="text-sm text-muted-foreground ">No current medications</span>
               )}
             </div>
           </div>
 
           {/* Allergies */}
           <div>
-            <label className="block text-sm font-medium text-muted-foreground mb-1">Allergies</label>
+            <FieldLabel>Allergies</FieldLabel>
             <div className="flex flex-wrap gap-2 min-h-8">
               {formData.clinicalInformation.allergies.map((allergy, index) => (
-                <Badge key={index} variant="destructive" className="text-xs">
+                <Badge key={index} variant="destructive" className="text-sm">
                   {allergy}
                 </Badge>
               ))}
               {formData.clinicalInformation.allergies.length === 0 && (
-                <span className="text-sm text-muted-foreground italic">No known allergies</span>
+                <span className="text-sm text-muted-foreground ">No known allergies</span>
               )}
             </div>
           </div>
-        </div>
+        </FormSection>
 
         {/* Requested Evaluation */}
-        <div className="space-y-4">
-          <h3 className="text-lg font-medium text-foreground">Requested Evaluation</h3>
+        <FormSection title="Requested evaluation">
           <div className="space-y-2">
             {formData.requestedEvaluation.map((evaluation, index) => (
               <div key={index} className="flex gap-2 items-center">
@@ -499,7 +439,9 @@ export default function ReferralForm({
                   variant="outline"
                   size="sm"
                   onClick={() => removeRequestedEvaluation(index)}
-                  className="p-2"
+                  aria-label="Remove evaluation"
+                  title="Remove"
+                  className="h-10 w-10 p-0"
                 >
                   <X className="h-4 w-4" />
                 </Button>
@@ -512,14 +454,14 @@ export default function ReferralForm({
               className="flex items-center gap-2"
             >
               <Plus className="h-4 w-4" />
-              Add Evaluation
+              Add evaluation
             </Button>
           </div>
-        </div>
+        </FormSection>
 
         {/* Additional Notes */}
-        <div className="space-y-2">
-          <label className="block text-sm font-medium text-muted-foreground">Additional Notes</label>
+        <div>
+          <FieldLabel>Additional notes</FieldLabel>
           <EditableTextField
             value={formData.additionalNotes}
             onSave={async (value) => Promise.resolve(handleInputChange('additionalNotes', '', value))}
@@ -528,7 +470,8 @@ export default function ReferralForm({
             displayClassName="text-sm"
           />
         </div>
-      </CardContent>
-    </Card>
+        <StillNeeded errors={errors} />
+        <DownloadAction slot={actionsSlot} disabled={!isFormValid} busy={isGeneratingPDF} onClick={handleGeneratePDF} />
+    </div>
   );
 } 

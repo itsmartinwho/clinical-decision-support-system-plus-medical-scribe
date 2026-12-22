@@ -44,14 +44,14 @@ const DialogContent = React.forwardRef<
       <DialogPrimitive.Content
         ref={ref}
         className={cn(
-          "relative grid w-[calc(100vw-1.5rem)] max-w-lg max-h-[calc(100svh-2rem)] overflow-y-auto gap-4 rounded-xl p-5 sm:p-6 modal-glass pointer-events-auto sm:w-full sm:min-w-[min(672px,calc(100vw-3rem))]",
+          "relative grid w-[calc(100vw-1.5rem)] max-w-lg max-h-[calc(100svh-2rem)] overflow-y-auto gap-4 rounded-[1.75rem] p-5 sm:p-6 modal-glass pointer-events-auto sm:w-full sm:min-w-[min(672px,calc(100vw-3rem))]",
           "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95",
           className
         )}
         {...props}
       >
         {children}
-        <DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground">
+        <DialogPrimitive.Close className="absolute right-4 top-4 inline-flex h-9 w-9 items-center justify-center rounded-full opacity-70 hover:bg-well ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground">
           <X className="h-4 w-4" />
           <span className="sr-only">Close</span>
         </DialogPrimitive.Close>
@@ -151,7 +151,7 @@ const DraggableDialogContent = React.forwardRef<
           <DialogPrimitive.Content 
             ref={ref}
             className={cn(
-              "relative grid w-[calc(100vw-1.5rem)] max-w-lg max-h-[calc(100svh-2rem)] overflow-y-auto gap-4 rounded-xl p-5 sm:p-6 modal-glass pointer-events-auto sm:w-full sm:min-w-[min(672px,calc(100vw-3rem))]",
+              "relative grid w-[calc(100vw-1.5rem)] max-w-lg max-h-[calc(100svh-2rem)] overflow-y-auto gap-4 rounded-[1.75rem] p-5 sm:p-6 modal-glass pointer-events-auto sm:w-full sm:min-w-[min(672px,calc(100vw-3rem))]",
               "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95",
               className
             )} 
@@ -161,7 +161,7 @@ const DraggableDialogContent = React.forwardRef<
             {...restProps}
           >
             {children}
-            <DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground">
+            <DialogPrimitive.Close className="absolute right-4 top-4 inline-flex h-9 w-9 items-center justify-center rounded-full opacity-70 hover:bg-well ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground">
               <X className="h-4 w-4" />
               <span className="sr-only">Close</span>
             </DialogPrimitive.Close>

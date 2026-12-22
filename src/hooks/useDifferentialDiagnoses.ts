@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { DifferentialDiagnosis, DifferentialDiagnosisRecord } from '@/lib/types';
 import { mapDiagnosisRecordToDifferentialDiagnosis } from '@/lib/likelihood';
+import { isSampleEncounter } from '@/lib/demo/sample';
 
 interface UseDifferentialDiagnosesProps {
   patientId: string;
@@ -28,6 +29,9 @@ export function useDifferentialDiagnoses({
   const [differentialDiagnoses, setDifferentialDiagnoses] = useState<DifferentialDiagnosis[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Sample visits hold their differentials here only: nothing is read or written.
+  const isSample = isSampleEncounter(encounterId);
 
   // Generate differential diagnoses via API
   const generateDifferentialDiagnoses = useCallback(async (transcript?: string, patientData?: any) => {
@@ -75,6 +79,11 @@ export function useDifferentialDiagnoses({
       return;
     }
 
+    if (isSample) {
+      setDifferentialDiagnoses([]);
+      return;
+    }
+
     console.log('useDifferentialDiagnoses: Fetching differential diagnoses', { patientId, encounterId });
     setIsLoading(true);
     setError(null);
@@ -103,7 +112,7 @@ export function useDifferentialDiagnoses({
     } finally {
       setIsLoading(false);
     }
-  }, [patientId, encounterId]);
+  }, [patientId, encounterId, isSample]);
 
   // Update a specific differential diagnosis
   const updateDifferentialDiagnosis = useCallback(async (index: number, updatedDiagnosis: DifferentialDiagnosis) => {
@@ -120,7 +129,7 @@ export function useDifferentialDiagnoses({
       return newDiagnoses;
     });
 
-    if (!databaseId) {
+    if (!databaseId || isSample) {
       return;
     }
 
@@ -147,12 +156,17 @@ export function useDifferentialDiagnoses({
       setError(errorMessage);
       console.error('Error updating differential diagnosis:', err);
     }
-  }, [differentialDiagnoses]);
+  }, [differentialDiagnoses, isSample]);
 
   // Add a new differential diagnosis
   const addDifferentialDiagnosis = useCallback(async (newDiagnosis: Omit<DifferentialDiagnosis, 'rank'>) => {
     if (!patientId || !encounterId) {
       setError('Patient ID and Encounter ID are required');
+      return;
+    }
+
+    if (isSample) {
+      setDifferentialDiagnoses(prev => [...prev, { ...newDiagnosis, rank: prev.length + 1 } as DifferentialDiagnosis]);
       return;
     }
 
@@ -185,7 +199,7 @@ export function useDifferentialDiagnoses({
       setError(errorMessage);
       console.error('Error adding differential diagnosis:', err);
     }
-  }, [patientId, encounterId]);
+  }, [patientId, encounterId, isSample]);
 
   // Delete a differential diagnosis
   const deleteDifferentialDiagnosis = useCallback(async (index: number) => {
@@ -193,6 +207,11 @@ export function useDifferentialDiagnoses({
     
     const diagnosisToDelete = differentialDiagnoses[index];
     const databaseId = (diagnosisToDelete as any)._databaseId;
+
+    if (isSample) {
+      setDifferentialDiagnoses(prev => prev.filter((_, i) => i !== index));
+      return;
+    }
     
     if (!databaseId) {
       console.error('No database ID found for diagnosis to delete');
@@ -216,7 +235,7 @@ export function useDifferentialDiagnoses({
       setError(errorMessage);
       console.error('Error deleting differential diagnosis:', err);
     }
-  }, [differentialDiagnoses]);
+  }, [differentialDiagnoses, isSample]);
 
   // Clear all differential diagnoses
   const clearDifferentialDiagnoses = useCallback(() => {

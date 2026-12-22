@@ -4,6 +4,9 @@ export interface ConsultationDraft {
   treatmentText?: string;
   differentialDiagnoses?: any;
   soapNote?: any;
+  /** The visit it belongs to, and whether that visit was made for it. */
+  encounterId?: string;
+  isNew?: boolean;
 }
 
 const MEMORY_STORE: Record<string, ConsultationDraft> = {};

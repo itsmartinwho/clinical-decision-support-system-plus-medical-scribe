@@ -266,24 +266,11 @@ export default function EnhancedSearch({
   useEffect(() => {
     if (portal && containerRef.current && isOpen) {
       const rect = containerRef.current.getBoundingClientRect();
-      const dropdownWidth = Math.min(600, window.innerWidth - 32); // Max 600px width, with 16px margin on each side
-      
-      let left = rect.left;
-      
-      // Center the dropdown relative to the input if it's narrow
-      if (rect.width < dropdownWidth) {
-        left = rect.left + (rect.width / 2) - (dropdownWidth / 2);
-      }
-      
-      // Ensure it doesn't go off-screen
-      const margin = 16;
-      left = Math.max(margin, Math.min(left, window.innerWidth - dropdownWidth - margin));
-      
       setPortalStyle({
         position: 'fixed',
         top: rect.bottom + 8,
-        left,
-        width: dropdownWidth,
+        left: rect.left,
+        width: rect.width,
         zIndex: 9999,
       });
     }
@@ -438,9 +425,7 @@ export default function EnhancedSearch({
   return (
     <div ref={containerRef} className={cn("relative", className)}>
       <div className="relative">
-        {!query && (
-          <MagnifyingGlass className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
-        )}
+        <MagnifyingGlass className="absolute left-3 lg:left-[1.125rem] top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
         <Input
           ref={inputRef}
           type="text"
@@ -450,7 +435,7 @@ export default function EnhancedSearch({
           onFocus={handleFocus}
           className={cn(
             inputClassName,
-            query ? "pl-3 pr-10" : "pl-10 pr-10"
+            "pl-10 pr-10"
           )}
         />
         {query && (

@@ -6,7 +6,6 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 
 import { Users, CaretLeft as ChevronLeft } from '@phosphor-icons/react';
 import { Toaster } from "@/components/ui/sonner";
-import { toast } from "sonner";
 
 import { supabaseDataService } from "@/lib/supabaseDataService";
 import type { Patient, ComplexCaseAlert } from "@/lib/types";
@@ -15,13 +14,13 @@ import DashboardView from "@/components/views/DashboardView";
 import PatientsListView from "@/components/views/PatientsListView";
 import PatientWorkspaceViewModern from "@/components/views/PatientWorkspaceViewModern";
 import AlertsScreenView from "@/components/views/AlertsScreenView";
-import AlertDashboard from "@/components/alerts/AlertDashboard";
 import ContentSurface from '@/components/layout/ContentSurface';
 import AnalyticsScreenView from "@/components/views/AnalyticsScreenView";
 import SettingsScreenView from "@/components/views/SettingsScreenView";
 import { ErrorState, LoadingState } from '@/components/ui/states';
-import PageHeader from '@/components/layout/PageHeader';
-import { useDemo } from "@/contexts/DemoContext";
+
+const collectAlerts = (): Array<ComplexCaseAlert & { patientName?: string }> =>
+  supabaseDataService.getAllPatients().flatMap((p) => (p.alerts ?? []).map((alert) => ({ ...alert, patientName: p.name || p.id })));
 
 function ForesightApp() {
   const pathname = usePathname();
@@ -61,13 +60,7 @@ function ForesightApp() {
     setLoadError(null);
     try {
       await supabaseDataService.loadPatientData();
-      const collectedAlerts: Array<ComplexCaseAlert & { patientName?: string }> = [];
-      supabaseDataService.getAllPatients().forEach(p => {
-        (p.alerts ?? []).forEach(alert => {
-          collectedAlerts.push({ ...alert, patientName: p.name || p.id });
-        });
-      });
-      setComplexCaseAlerts(collectedAlerts);
+      setComplexCaseAlerts(collectAlerts());
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : String(error));
     } finally {
@@ -79,8 +72,15 @@ function ForesightApp() {
     loadInitialData();
   }, [loadInitialData]);
 
+  // An alert dismissed on one screen is gone from the others.
+  useEffect(() => {
+    const refresh = () => setComplexCaseAlerts(collectAlerts());
+    supabaseDataService.subscribe(refresh);
+    return () => supabaseDataService.unsubscribe(refresh);
+  }, []);
+
   const handleAlertClick = (patientId: string) => {
-    router.push(`/patients/${patientId}?tab=diagnosis`);
+    router.push(`/patients/${patientId}`);
   };
 
 
@@ -126,27 +126,7 @@ function ForesightApp() {
       }
       break;
     case "alerts":
-      currentView = (
-        <ContentSurface>
-          <PageHeader title="Post Consultation Alerts" />
-          <AlertDashboard 
-            onAlertAction={(alertId, action, alert) => {
-              if (action === 'accept') {
-                toast.success(alert?.title ? `Accepted: ${alert.title}` : 'Alert accepted');
-                const targetPatient =
-                  alert?.patientId && alert.patientId !== 'demo-patient'
-                    ? alert.patientId
-                    : supabaseDataService.getAllPatients()[0]?.id;
-                if (targetPatient) {
-                  router.push(`/patients/${targetPatient}?tab=diagnosis`);
-                }
-              } else {
-                toast(alert?.title ? `Dismissed: ${alert.title}` : 'Alert dismissed');
-              }
-            }}
-          />
-        </ContentSurface>
-      );
+      currentView = <AlertsScreenView />;
       break;
     case "analytics":
       currentView = <AnalyticsScreenView />;
@@ -158,41 +138,7 @@ function ForesightApp() {
       currentView = <DashboardView onAlertClick={handleAlertClick} allAlerts={complexCaseAlerts} />;
   }
 
-  return (
-    <>
-      <DemoDebugComponent />
-      {currentView}
-    </>
-  );
-}
-
-// Expose demo reset helpers on window without noisy console spam
-function DemoDebugComponent() {
-  useDemo();
-
-  useEffect(() => {
-    if (typeof window !== 'undefined' && !Object.prototype.hasOwnProperty.call(window, 'resetDemo')) {
-      (window as any).resetDemo = function () {
-        try {
-          localStorage.removeItem('hasDemoRun_v3');
-          window.location.reload();
-        } catch (error) {
-          console.error('Error resetting demo:', error);
-        }
-      };
-
-      (window as any).forceShowDemo = function () {
-        try {
-          localStorage.clear();
-          window.location.reload();
-        } catch (error) {
-          console.error('Error forcing demo:', error);
-        }
-      };
-    }
-  }, []);
-
-  return null;
+  return currentView;
 }
 
 export default ForesightApp;

@@ -50,7 +50,7 @@ The transcription system is a core feature of the Foresight CDSS that provides r
 
 ### Key Components
 
-- **`ConsultationPanel.tsx`**: The modal-based consultation interface for new consultations and demo mode.
+- **`ConsultationPanel.tsx`**: The modal-based consultation interface for new consultations. It shows the same screens as the guided demo (`src/components/visit/`).
 - **`ConsolidatedConsultationTab.tsx`**: The integrated workspace tab interface for ongoing consultations within patient workspaces.
 - **`AudioWaveform.tsx`**: The visual component for audio input with control buttons.
 - **`NewConsultationModal.tsx`**: Handles creation and navigation with autoStartTranscription parameter.

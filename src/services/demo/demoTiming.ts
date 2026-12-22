@@ -2,17 +2,13 @@
 // tuning its pace is a change to one object.
 //
 // The demo is not a real transcription, so it does not run at the speed of
-// speech: the whole consultation plays through in a few seconds, turn by turn,
+// speech: the whole consultation plays through in under a quarter of a minute, turn by turn,
 // so the parts worth showing (the alerts, the notes, the clinical plan) arrive
 // while the audience is still looking. Live mode does not use any of this.
 
 import { parseTranscript } from '@/lib/transcript';
 
 export interface DemoTiming {
-  /** After the demo opens the consultation panel, how long it gets to render before the transcript starts. */
-  panelSettleMs: number;
-  /** Debounce before a stage's animation starts, so a re-render in the same tick cannot start it twice. */
-  stageDebounceMs: number;
   /** The whole transcript: from its first turn appearing to its last turn complete. */
   transcriptMs: number;
   /**
@@ -26,16 +22,20 @@ export interface DemoTiming {
   frameMs: number;
   /** From the last turn to the notes and the clinical plan: a short beat, not a wait. */
   planBeatMs: number;
+  /** The review filling in: the note, then the results, the diagnosis and the orders. */
+  reviewMs: number;
+  /** The advisor: the question typed, then its answer. */
+  askMs: number;
 }
 
 export const DEMO_TIMING: DemoTiming = {
-  panelSettleMs: 300,
-  stageDebounceMs: 50,
-  transcriptMs: 8500,
+  transcriptMs: 13000,
   turnBaseWords: 10,
   typeShare: 0.65,
   frameMs: 50,
-  planBeatMs: 400,
+  planBeatMs: 700,
+  reviewMs: 6500,
+  askMs: 7000,
 };
 
 /** Whether the reader asked for less motion: turns then appear whole, with no typing. */

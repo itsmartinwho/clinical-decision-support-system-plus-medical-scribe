@@ -7,6 +7,8 @@ import Script from 'next/script';
 
 import GlassHeader from '@/components/layout/GlassHeader';
 import GlassSidebar from '@/components/layout/GlassSidebar';
+import DemoBar from '@/components/demo/DemoBar';
+import DemoIntro from '@/components/demo/DemoIntro';
 import MotionWrapper from '../components/MotionWrapper';
 import { ModalManagerProvider } from '@/components/ui/modal-manager';
 import { MinimizedModalBar } from '@/components/ui/minimized-modal-bar';
@@ -37,7 +39,7 @@ export default function RootLayout({
         <link rel="icon" href="/mark.svg" type="image/svg+xml" />
         <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
         <link rel="manifest" href="/manifest.webmanifest" />
-        <meta name="theme-color" content="#14161B" />
+        <meta name="theme-color" content="#F5FAF8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>{PRODUCT_NAME}</title>
         <meta name="description" content={PRODUCT_DESCRIPTION} />
@@ -55,7 +57,8 @@ export default function RootLayout({
       <body>
         <DynamicDemoProvider>
           <ModalManagerProvider>
-            <div className="flex h-[100svh]">
+            <div className="field" aria-hidden><i /><i /><i /></div>
+            <div className="relative flex h-[100svh]">
               <GlassSidebar />
               <div className="flex min-w-0 flex-1 flex-col">
                 <GlassHeader />
@@ -67,6 +70,8 @@ export default function RootLayout({
               </div>
             </div>
             <MinimizedModalBar />
+            <DemoIntro />
+            <DemoBar />
             <Toaster />
           </ModalManagerProvider>
         </DynamicDemoProvider>

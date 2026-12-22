@@ -1,8 +1,8 @@
 'use client';
-import React from 'react';
-import { X, WarningCircle } from '@phosphor-icons/react';
+import React, { useEffect } from 'react';
+import { X } from '@phosphor-icons/react';
 import type { ComplexCaseAlert } from "@/lib/types";
-import PatientAvatar from '@/components/ui/PatientAvatar';
+import AlertKindIcon from '@/components/alerts/AlertKindIcon';
 import { severityTone } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
@@ -13,15 +13,19 @@ interface AlertSidePanelProps {
   onAlertClick: (patientId: string) => void;
 }
 
-const TONE = {
-  critical: 'bg-critical-soft text-critical ring-critical-line',
-  flag: 'bg-flag-soft text-flag ring-flag-line',
-  info: 'bg-iris-soft text-iris ring-iris-line',
-} as const;
+const RANK = { critical: 0, flag: 1, info: 2 } as const;
 
-// The chart flags across patients, in a sheet from the right.
+// Alerts across patients, most urgent first, in a sheet from the right.
 export default function AlertSidePanel({ isOpen, onClose, alerts, onAlertClick }: AlertSidePanelProps) {
-  const sorted = [...alerts].sort((a, b) => (b.likelihood ?? 0) - (a.likelihood ?? 0));
+  const sorted = [...alerts].sort((a, b) => RANK[severityTone(a.severity, a.likelihood)] - RANK[severityTone(b.severity, b.likelihood)]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
+
   return (
     <>
       <div className={cn('fixed inset-0 z-40 bg-ink/20 transition-opacity', isOpen ? 'opacity-100' : 'pointer-events-none opacity-0')} onClick={onClose} aria-hidden />
@@ -29,40 +33,33 @@ export default function AlertSidePanel({ isOpen, onClose, alerts, onAlertClick }
         role="dialog"
         aria-label="Alerts"
         className={cn(
-          'fixed inset-y-2 right-2 z-50 flex w-[min(24rem,calc(100vw-1rem))] flex-col rounded-2xl border border-hairline bg-card shadow-float transition-transform duration-300 ease-[cubic-bezier(.22,1,.36,1)]',
-          isOpen ? 'translate-x-0' : 'translate-x-[110%]',
+          'glass-pane fixed inset-y-2 right-2 z-50 flex w-[min(24rem,calc(100vw-1rem))] flex-col rounded-2xl shadow-float transition-[transform,visibility] duration-300 ease-[cubic-bezier(.22,1,.36,1)] motion-reduce:transition-none',
+          isOpen ? 'visible translate-x-0' : 'invisible translate-x-[110%]',
         )}
       >
-        <div className="flex items-center justify-between px-5 pb-3 pt-4">
-          <h3 className="font-display text-xl">Alerts</h3>
-          <button type="button" onClick={onClose} className="inline-flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground hover:bg-well hover:text-ink" aria-label="Close">
-            <X size={16} />
+        <div className="flex items-center justify-between px-5 pb-2 pt-4">
+          <h3 className="text-[1.05rem] font-semibold text-ink">Alerts</h3>
+          <button type="button" onClick={onClose} className="inline-flex h-10 w-10 items-center justify-center rounded-full text-muted-foreground hover:bg-well hover:text-ink" aria-label="Close">
+            <X size={18} />
           </button>
         </div>
         <ul className="flex-1 space-y-2 overflow-y-auto px-3 pb-4">
-          {sorted.map((alert) => {
-            const tone = severityTone(alert.severity, alert.likelihood);
-            return (
-              <li key={alert.id}>
-                <button
-                  type="button"
-                  onClick={() => { onAlertClick(alert.patientId); onClose(); }}
-                  className="flex w-full gap-3 rounded-xl p-3 text-left transition-colors hover:bg-well"
-                >
-                  <span className={cn('mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ring-1', TONE[tone])}>
-                    <WarningCircle size={17} weight="fill" aria-hidden />
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block text-sm leading-snug text-ink">{alert.msg}</span>
-                    <span className="mt-1.5 flex items-center gap-2 text-xs text-muted-foreground">
-                      <PatientAvatar patient={{ name: alert.patientName }} size={18} />
-                      {alert.patientName}
-                    </span>
-                  </span>
-                </button>
-              </li>
-            );
-          })}
+          {sorted.map((alert) => (
+            <li key={alert.id}>
+              <button
+                type="button"
+                onClick={() => { onAlertClick(alert.patientId); onClose(); }}
+                className="flex w-full items-center gap-3 rounded-xl bg-card p-3 text-left shadow-card transition-colors hover:bg-well"
+              >
+                <AlertKindIcon kind={alert.kind} tone={severityTone(alert.severity, alert.likelihood)} />
+                <span className="min-w-0">
+                  <span className="block text-[0.9375rem] font-medium leading-snug text-ink">{alert.title ?? alert.msg}</span>
+                  <span className="block text-[0.8125rem] text-muted-foreground">{alert.patientName}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+          {sorted.length === 0 ? <li className="px-2 py-6 text-center text-sm text-muted-foreground">Nothing needs you</li> : null}
         </ul>
       </aside>
     </>

@@ -3,6 +3,7 @@
 import { useState, useCallback } from 'react';
 import { supabaseDataService } from '@/lib/supabaseDataService';
 import { getSupabaseClient } from '@/lib/supabaseClient';
+import { isSampleEncounter } from '@/lib/demo/sample';
 import type { Encounter } from '@/lib/types';
 
 interface EditableFieldUpdate {
@@ -112,6 +113,14 @@ export function useEditableEncounterFields({
       }
 
       const encounterUuid = encounterData.id;
+
+      // Sample visits are edited in memory and never written.
+      if (isSampleEncounter(encounterUuid)) {
+        const updated = supabaseDataService.updateSampleEncounter(patientId, encounterUuid, { [fieldName]: newValue });
+        window.dispatchEvent(new CustomEvent('supabase-data-change', { detail: { patientId, encounterId, fieldName, newValue } }));
+        if (updated) onSuccess?.(updated);
+        return;
+      }
 
       // Prepare the update object with proper database column names
       const updateData: Record<string, any> = {};

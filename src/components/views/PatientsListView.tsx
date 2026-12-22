@@ -2,19 +2,20 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ArrowDown, ArrowUp, CaretRight, ClipboardText, PaperPlaneTilt, Plus } from '@phosphor-icons/react';
+import { ArrowsDownUp, CaretRight, ClipboardText, PaperPlaneTilt, Plus } from '@phosphor-icons/react';
 import { supabaseDataService } from "@/lib/supabaseDataService";
 import type { Patient, Encounter } from "@/lib/types";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import NewConsultationModal from '../modals/NewConsultationModal';
 import ContentSurface from '@/components/layout/ContentSurface';
 import PatientAvatar from '@/components/ui/PatientAvatar';
-import { EmptyState, ErrorState, LoadingState, SectionHeading } from '@/components/ui/states';
+import { EmptyState, ErrorState, LoadingState } from '@/components/ui/states';
 import { useModalManager } from '@/components/ui/modal-manager';
 import FormCreationModal from '@/components/modals/FormCreationModal';
-import { ageFrom, encounterReason, encounterWhen, formatDate, formatTime, patientName, sexLabel } from '@/lib/format';
+import { encounterReason, encounterWhen, formatDate, formatTime, patientName, severityTone } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { patientLine } from '@/lib/chartSummary';
+import AlertKindIcon from '@/components/alerts/AlertKindIcon';
 
 interface PatientsListViewProps {
   onSelect: (patient: Patient) => void;
@@ -22,7 +23,6 @@ interface PatientsListViewProps {
 
 type Row = { patient: Patient; encounters: Encounter[] };
 type Entry = { patient: Patient; encounter: Encounter };
-type SortKey = 'name' | 'gender' | 'born' | 'language' | 'encounters';
 
 export default function PatientsListView({ onSelect }: PatientsListViewProps) {
   const router = useRouter();
@@ -32,8 +32,8 @@ export default function PatientsListView({ onSelect }: PatientsListViewProps) {
   const [past, setPast] = useState<Entry[]>([]);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [error, setError] = useState<string | null>(null);
-  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 } | null>(null);
-  const [tab, setTab] = useState<'allPatients' | 'allConsultations'>(searchParams?.get('view') === 'consultations' ? 'allConsultations' : 'allPatients');
+  const [sort, setSort] = useState<'next' | 'name'>('next');
+  const [view, setView] = useState<'patients' | 'visits'>(searchParams?.get('view') === 'consultations' ? 'visits' : 'patients');
   const [showNewConsultModal, setShowNewConsultModal] = useState(false);
   const [showPriorAuthModal, setShowPriorAuthModal] = useState(false);
   const [showReferralModal, setShowReferralModal] = useState(false);
@@ -72,155 +72,118 @@ export default function PatientsListView({ onSelect }: PatientsListViewProps) {
     return () => supabaseDataService.unsubscribe(refresh);
   }, [load]);
 
+  // Who is coming soonest first, then everyone else by name.
   const visible = useMemo(() => {
-    if (!sort) return rows;
-    const value = (r: Row): string | number => {
-      switch (sort.key) {
-        case 'name': return patientName(r.patient).toLowerCase();
-        case 'gender': return (r.patient.gender ?? '').toLowerCase();
-        case 'born': return r.patient.dateOfBirth ?? '';
-        case 'language': return (r.patient.language ?? '').toLowerCase();
-        default: return r.encounters.length;
-      }
-    };
-    return [...rows].sort((a, b) => (value(a) < value(b) ? -1 : value(a) > value(b) ? 1 : 0) * sort.dir);
-  }, [rows, sort]);
-
-  const sortBy = (key: SortKey) =>
-    setSort((s) => (s?.key === key ? { key, dir: (s.dir * -1) as 1 | -1 } : { key, dir: 1 }));
-
-  const Head = ({ k, children, className }: { k: SortKey; children: React.ReactNode; className?: string }) => (
-    <th scope="col" aria-sort={sort?.key === k ? (sort.dir === 1 ? 'ascending' : 'descending') : 'none'} className={cn('px-4 pb-3 pt-4 text-left align-bottom', className)}>
-      <button type="button" onClick={() => sortBy(k)} className="label-caps inline-flex items-center gap-1 rounded-sm hover:!text-ink">
-        {children}
-        {sort?.key === k ? (sort.dir === 1 ? <ArrowUp size={11} weight="bold" /> : <ArrowDown size={11} weight="bold" />) : null}
-      </button>
-    </th>
-  );
+    const byName = (a: Row, b: Row) => patientName(a.patient).localeCompare(patientName(b.patient));
+    if (sort === 'name') return [...rows].sort(byName);
+    const next = new Map<string, string>();
+    for (const { patient, encounter } of upcoming) {
+      const seen = next.get(patient.id);
+      if (!seen || encounter.scheduledStart < seen) next.set(patient.id, encounter.scheduledStart);
+    }
+    return rows
+      .map((r) => ({ ...r, next: next.get(r.patient.id) }))
+      .sort((a, b) => (a.next ?? '9999').localeCompare(b.next ?? '9999') || byName(a, b));
+  }, [rows, upcoming, sort]);
 
   const openEncounter = (e: Entry) => router.push(`/patients/${e.patient.id}?tab=consultation&encounterId=${e.encounter.id}`);
 
+  const chip = (on: boolean) => cn(
+    'min-h-[2.5rem] rounded-full px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/35',
+    on ? 'bg-ink text-white' : 'bg-card text-ink-2 shadow-card hover:bg-well',
+  );
+
   return (
     <ContentSurface>
-      <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)}>
-        <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
-          <TabsList className="h-12 rounded-2xl p-1.5">
-            <TabsTrigger value="allPatients" className="h-9 rounded-xl px-4 text-[0.9375rem]">All Patients</TabsTrigger>
-            <TabsTrigger value="allConsultations" className="h-9 rounded-xl px-4 text-[0.9375rem]">All Consultations</TabsTrigger>
-          </TabsList>
-          <div className="flex items-center gap-2">
-            <Button iconLeft={<Plus weight="bold" />} onClick={() => setShowNewConsultModal(true)}>New Consultation</Button>
-            <Button variant="secondary" size="icon" aria-label="Prior Authorization" title="Prior Authorization" onClick={() => setShowPriorAuthModal(true)}><ClipboardText /></Button>
-            <Button variant="secondary" size="icon" aria-label="Referral" title="Referral" onClick={() => setShowReferralModal(true)}><PaperPlaneTilt /></Button>
-          </div>
-        </header>
+      <header className="mb-5 flex flex-wrap items-center justify-between gap-4">
+        <h1 className="title-display text-[2.25rem] sm:text-[2.75rem]">Patients</h1>
+        <div className="flex items-center gap-2">
+          <Button size="lg" iconLeft={<Plus weight="bold" />} onClick={() => setShowNewConsultModal(true)}>New visit</Button>
+          <Button variant="secondary" size="icon" className="h-10 w-10" aria-label="Prior authorization" title="Prior authorization" onClick={() => setShowPriorAuthModal(true)}><ClipboardText size={18} /></Button>
+          <Button variant="secondary" size="icon" className="h-10 w-10" aria-label="Referral" title="Referral" onClick={() => setShowReferralModal(true)}><PaperPlaneTilt size={18} /></Button>
+        </div>
+      </header>
 
-        {status === 'loading' ? <LoadingState /> : null}
-        {status === 'error' ? <ErrorState message={error} onRetry={() => load()} /> : null}
-
-        {status === 'ready' ? (
-          <>
-            <TabsContent value="allPatients" className="mt-0">
-              <section className="overflow-hidden rounded-[var(--radius-lg)] border border-hairline bg-card shadow-card" aria-label="All Patients">
-                {visible.length === 0 ? (
-                  <EmptyState title="No patients found." />
-                ) : (
-                  <>
-                    <table className="hidden w-full border-collapse text-sm md:table">
-                      <thead>
-                        <tr className="border-b border-hairline">
-                          <Head k="name" className="pl-6">Patient</Head>
-                          <Head k="gender">Gender</Head>
-                          <Head k="born">Date of Birth</Head>
-                          <Head k="language">Language</Head>
-                          <Head k="encounters">Consultations</Head>
-                          <th className="w-10" aria-hidden />
-                        </tr>
-                      </thead>
-                      <tbody className="rise-in-stagger">
-                        {visible.map(({ patient, encounters }) => {
-                          const age = ageFrom(patient.dateOfBirth);
-                          const flagged = (patient.alerts?.length ?? 0) > 0;
-                          return (
-                            <tr key={patient.id} className="group cursor-pointer border-b border-hairline/70 transition-colors last:border-0 hover:bg-well" onClick={() => onSelect(patient)}>
-                              <td className="py-3 pl-6 pr-4">
-                                <Link href={`/patients/${patient.id}`} onClick={(e) => e.stopPropagation()} className="flex items-center gap-3.5 rounded-md">
-                                  <span className="relative">
-                                    <PatientAvatar patient={patient} size={36} />
-                                    {flagged ? <span className="absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full bg-flag-line ring-2 ring-card" aria-label="Flagged" /> : null}
-                                  </span>
-                                  <span className="min-w-0">
-                                    <span className="block truncate font-display text-[1.1rem] leading-tight text-ink">{patientName(patient)}</span>
-                                    <span className="data-mono block max-w-[15rem] truncate text-[0.7rem] text-muted-foreground" title={patient.id}>{patient.id}</span>
-                                  </span>
-                                </Link>
-                              </td>
-                              <td className="px-4 py-3 text-ink-2">{sexLabel(patient.gender)}</td>
-                              <td className="px-4 py-3">
-                                <span className="data-mono text-ink">{formatDate(patient.dateOfBirth)}</span>
-                                {age !== null ? <span className="ml-2 text-xs text-muted-foreground">{age}</span> : null}
-                              </td>
-                              <td className="px-4 py-3 text-ink-2">{patient.language || '—'}</td>
-                              <td className="px-4 py-3">
-                                <span className="flex flex-wrap items-center gap-1.5">
-                                  {encounters.slice(0, 2).map((e) => (
-                                    <button
-                                      key={e.id}
-                                      type="button"
-                                      onClick={(ev) => { ev.stopPropagation(); openEncounter({ patient, encounter: e }); }}
-                                      className="data-mono rounded-md bg-well px-2 py-0.5 text-xs text-ink-2 ring-1 ring-hairline transition-colors hover:bg-iris-soft hover:text-iris hover:ring-iris-line"
-                                      title={encounterReason(e)}
-                                    >
-                                      {formatDate(e.scheduledStart)}
-                                    </button>
-                                  ))}
-                                  {encounters.length > 2 ? <span className="data-mono text-xs text-muted-foreground">+{encounters.length - 2}</span> : null}
-                                </span>
-                              </td>
-                              <td className="pr-5 text-muted-foreground"><CaretRight size={14} className="transition-transform group-hover:translate-x-0.5" aria-hidden /></td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-
-                    <ul className="rise-in-stagger divide-y divide-hairline md:hidden">
-                      {visible.map(({ patient, encounters }) => {
-                        const flagged = (patient.alerts?.length ?? 0) > 0;
-                        return (
-                          <li key={patient.id}>
-                            <Link href={`/patients/${patient.id}`} className="flex items-center gap-3.5 px-4 py-3.5 active:bg-well">
-                              <span className="relative">
-                                <PatientAvatar patient={patient} size={40} />
-                                {flagged ? <span className="absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full bg-flag-line ring-2 ring-card" aria-label="Flagged" /> : null}
-                              </span>
-                              <span className="min-w-0 flex-1">
-                                <span className="block truncate font-display text-[1.15rem] leading-tight text-ink">{patientName(patient)}</span>
-                                <span className="mt-0.5 flex items-center gap-2 text-sm text-muted-foreground">
-                                  {sexLabel(patient.gender)}
-                                  <span className="h-1 w-1 rounded-full bg-input/50" aria-hidden />
-                                  <span className="data-mono text-xs">{formatDate(patient.dateOfBirth)}</span>
-                                </span>
-                              </span>
-                              <span className="data-mono inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-well px-2 text-xs text-ink-2 ring-1 ring-hairline">{encounters.length}</span>
-                              <CaretRight size={14} className="text-muted-foreground" aria-hidden />
-                            </Link>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </>
-                )}
-              </section>
-            </TabsContent>
-
-            <TabsContent value="allConsultations" className="mt-0 space-y-6">
-              <ConsultationList title="Upcoming Consultations" entries={upcoming} onOpen={openEncounter} />
-              <ConsultationList title="Past Consultations" entries={past} onOpen={openEncounter} />
-            </TabsContent>
-          </>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div role="group" aria-label="Show" className="flex gap-2">
+          <button type="button" aria-pressed={view === 'patients'} className={chip(view === 'patients')} onClick={() => setView('patients')}>Everyone</button>
+          <button type="button" aria-pressed={view === 'visits'} className={chip(view === 'visits')} onClick={() => setView('visits')}>Visits</button>
+        </div>
+        {view === 'patients' ? (
+          <button
+            type="button"
+            onClick={() => setSort(sort === 'name' ? 'next' : 'name')}
+            className="inline-flex min-h-[2.5rem] items-center gap-1.5 rounded-lg px-2 text-[0.8125rem] font-medium text-muted-foreground hover:text-ink"
+          >
+            <ArrowsDownUp size={14} aria-hidden />
+            {sort === 'name' ? 'By name' : 'By next visit'}
+          </button>
         ) : null}
-      </Tabs>
+      </div>
+
+      {status === 'loading' ? <LoadingState /> : null}
+      {status === 'error' ? <ErrorState message={error} onRetry={() => load()} /> : null}
+
+      {status === 'ready' && view === 'patients' ? (
+        <section className="rounded-[var(--radius-lg)] bg-card p-2 shadow-card" aria-label="Patients">
+          {visible.length === 0 ? (
+            <EmptyState title="No patients yet" />
+          ) : (
+            <ul className="divide-y divide-hairline">
+              {visible.map(({ patient, encounters }) => {
+                const alert = patient.alerts?.[0];
+                const next = upcoming.find((u) => u.patient.id === patient.id)?.encounter;
+                const last = encounters.find((e) => e.actualEnd) ?? encounters[0];
+                const visit = next ?? last;
+                const problems = (patient.problems ?? []).map((p) => p.name);
+                return (
+                  <li key={patient.id}>
+                    <Link
+                      href={`/patients/${patient.id}`}
+                      onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); onSelect(patient); }}
+                      className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 rounded-xl px-3 py-3 hover:bg-well focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/35 lg:grid-cols-[auto_minmax(0,1fr)_minmax(0,1.3fr)_10rem_auto]"
+                    >
+                      <PatientAvatar patient={patient} size={44} />
+                      <span className="min-w-0">
+                        <span className="block truncate font-display text-[1.25rem] leading-tight text-ink">{patientName(patient)}</span>
+                        <span className="block truncate text-[0.8125rem] text-muted-foreground">{patientLine(patient)}</span>
+                      </span>
+                      <span className="hidden truncate text-sm text-ink-2 lg:block" title={problems.join(', ')}>{problems.slice(0, 2).join(' · ')}</span>
+                      <span className="hidden text-[0.8125rem] leading-tight tabular-nums lg:block">
+                        {visit ? (
+                          <>
+                            <span className={cn('block', next ? 'font-semibold text-iris' : 'text-muted-foreground')}>
+                              {new Date(visit.scheduledStart).toDateString() === new Date().toDateString()
+                                ? `Today ${formatTime(visit.scheduledStart)}`
+                                : formatDate(visit.scheduledStart)}
+                            </span>
+                            <span className="block truncate text-muted-foreground">{encounterReason(visit)}</span>
+                          </>
+                        ) : null}
+                      </span>
+                      <span className="flex w-16 items-center justify-end gap-3">
+                        {alert ? (
+                          <span title={alert.title ?? alert.msg}>
+                            <AlertKindIcon kind={alert.kind} tone={severityTone(alert.severity, alert.likelihood)} size="sm" />
+                          </span>
+                        ) : null}
+                        <CaretRight size={14} className="text-muted-foreground" aria-hidden />
+                      </span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      ) : null}
+
+      {status === 'ready' && view === 'visits' ? (
+        <div className="space-y-4">
+          <ConsultationList title="Upcoming" entries={upcoming} onOpen={openEncounter} />
+          <ConsultationList title="Past" entries={past} onOpen={openEncounter} />
+        </div>
+      ) : null}
 
       <NewConsultationModal
         open={showNewConsultModal}
@@ -241,12 +204,12 @@ export default function PatientsListView({ onSelect }: PatientsListViewProps) {
 
 function ConsultationList({ title, entries, onOpen }: { title: string; entries: Entry[]; onOpen: (e: Entry) => void }) {
   return (
-    <section className="rounded-[var(--radius-lg)] border border-hairline bg-card shadow-card">
-      <SectionHeading as="h3" className="px-5 pb-2 pt-5" count={entries.length}>{title}</SectionHeading>
+    <section className="rounded-[var(--radius-lg)] bg-card p-2 shadow-card">
+      <h2 className="px-3 pb-1 pt-3 text-[1.05rem] font-semibold text-ink">{title}</h2>
       {entries.length === 0 ? (
-        <EmptyState className="py-10" title={`No ${title.toLowerCase()} scheduled.`} />
+        <p className="px-3 py-6 text-sm text-muted-foreground">No visits</p>
       ) : (
-        <ul className="rise-in-stagger px-2 pb-2">
+        <ul className="divide-y divide-hairline">
           {entries.map((entry) => {
             const when = encounterWhen(entry.encounter);
             return (
@@ -254,26 +217,18 @@ function ConsultationList({ title, entries, onOpen }: { title: string; entries: 
                 <button
                   type="button"
                   onClick={() => onOpen(entry)}
-                  className="group grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 rounded-xl px-3 py-3 text-left transition-colors hover:bg-well sm:grid-cols-[6.5rem_auto_minmax(0,1fr)_auto]"
+                  className="flex min-h-[3.5rem] w-full items-center gap-4 rounded-xl px-3 py-2 text-left hover:bg-well focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/35"
                 >
-                  <span className="data-mono hidden text-sm leading-tight text-ink sm:block">
+                  <span className="w-24 shrink-0 text-[0.8125rem] leading-tight tabular-nums text-ink">
                     {formatDate(when)}
-                    <span className="block text-xs text-muted-foreground">{formatTime(when)}</span>
+                    <span className="block text-muted-foreground">{formatTime(when)}</span>
                   </span>
-                  <PatientAvatar patient={entry.patient} size={34} />
-                  <span className="min-w-0">
-                    <span className="block truncate text-[0.9375rem] font-medium text-ink">{encounterReason(entry.encounter)}</span>
-                    <span className="mt-0.5 flex items-center gap-2 truncate text-sm text-muted-foreground">
-                      <span className="truncate">{patientName(entry.patient)}</span>
-                      <span className="data-mono shrink-0 text-xs sm:hidden">{formatDate(when)}</span>
-                    </span>
+                  <PatientAvatar patient={entry.patient} size={36} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[0.9375rem] font-medium text-ink">{patientName(entry.patient)}</span>
+                    <span className="block truncate text-[0.8125rem] text-muted-foreground">{encounterReason(entry.encounter)}</span>
                   </span>
-                  <span className="flex items-center gap-3">
-                    {entry.encounter.reasonCode ? (
-                      <span className="data-mono hidden rounded-md bg-well px-2 py-0.5 text-xs text-ink-2 ring-1 ring-hairline md:inline">{entry.encounter.reasonCode}</span>
-                    ) : null}
-                    <CaretRight size={14} className="text-muted-foreground transition-transform group-hover:translate-x-0.5" aria-hidden />
-                  </span>
+                  <CaretRight size={14} className="shrink-0 text-muted-foreground" aria-hidden />
                 </button>
               </li>
             );

@@ -1,22 +1,15 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-  DialogTrigger,
-} from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
+import React, { useState, useEffect } from 'react';
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from '@/components/ui/select';
-import { MagnifyingGlass, ArrowLeft } from '@phosphor-icons/react';
-import LoadingAnimation from '@/components/LoadingAnimation';
+import { ArrowLeft } from '@phosphor-icons/react';
 import { supabaseDataService } from '@/lib/supabaseDataService';
+import PatientPicker from '@/components/modals/PatientPicker';
 import ReferralForm from '@/components/forms/ReferralForm';
 import PriorAuthorizationForm from '@/components/forms/PriorAuthorizationForm';
+import { encounterReason, formatDate } from '@/lib/format';
 import { Patient, Encounter, Diagnosis, LabResult } from '@/lib/types';
 
 interface FormCreationModalProps {
@@ -42,12 +35,13 @@ export default function FormCreationModal({
   /* -------------------- State -------------------- */
   const [step, setStep] = useState<Step>('select');
   const [allPatients, setAllPatients] = useState<Patient[]>([]);
-  const [searchTerm, setSearchTerm] = useState('');
   const [selectedPatient, setSelectedPatient] = useState<Patient | null>(null);
   const [patientEncounters, setPatientEncounters] = useState<Encounter[]>([]);
   const [selectedEncounter, setSelectedEncounter] = useState<Encounter | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  /** The footer's place for the form's own download. */
+  const [actionsSlot, setActionsSlot] = useState<HTMLElement | null>(null);
 
   /* -------------------- Effects -------------------- */
   useEffect(() => {
@@ -84,7 +78,7 @@ export default function FormCreationModal({
         }
       } catch (err) {
         console.error('Error initializing form modal:', err);
-        setError('Failed to load patient data. Please try again.');
+        setError('The patients could not be loaded.');
         setIsLoading(false);
       }
     };
@@ -96,7 +90,6 @@ export default function FormCreationModal({
   useEffect(() => {
     if (!open) {
       setStep('select');
-      setSearchTerm('');
       setSelectedPatient(null);
       setPatientEncounters([]);
       setSelectedEncounter(null);
@@ -104,25 +97,10 @@ export default function FormCreationModal({
     }
   }, [open]);
 
-  /* -------------------- Derived -------------------- */
-  const filteredPatients = useMemo(() => {
-    const term = searchTerm.toLowerCase();
-    return allPatients.filter((p) => {
-      if (!term) return true;
-      return (
-        p.name?.toLowerCase().includes(term) ||
-        p.firstName?.toLowerCase().includes(term) ||
-        p.lastName?.toLowerCase().includes(term) ||
-        p.id.toLowerCase().includes(term)
-      );
-    });
-  }, [allPatients, searchTerm]);
-
   /* -------------------- Handlers -------------------- */
-  const handlePatientSelect = (patient: Patient) => {
+  const handlePatientSelect = (patient: Patient | null) => {
     setSelectedPatient(patient);
-    const encs = supabaseDataService.getPatientEncounters(patient.id);
-    setPatientEncounters(encs);
+    setPatientEncounters(patient ? supabaseDataService.getPatientEncounters(patient.id) : []);
     setSelectedEncounter(null);
   };
 
@@ -140,91 +118,36 @@ export default function FormCreationModal({
   const renderSelectionStep = () => {
     if (error) {
       return (
-        <div className="text-center py-8">
-          <p className="text-destructive mb-4">{error}</p>
-          <Button onClick={() => window.location.reload()} variant="outline">
-            Reload Page
-          </Button>
+        <div role="alert" className="py-8 text-center">
+          <p className="mb-4 text-critical">{error}</p>
+          <Button onClick={() => window.location.reload()} variant="outline">Reload</Button>
         </div>
       );
     }
+    const visits = [...patientEncounters].sort((a, b) => new Date(b.scheduledStart).getTime() - new Date(a.scheduledStart).getTime());
 
     return (
-      <div className="space-y-4 w-full max-w-xl">
-        {/* Search Input */}
-        <div className="flex items-center gap-2">
-          <Input
-            placeholder="Search patient..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="flex-1"
-          />
-          <MagnifyingGlass className="w-5 h-5 text-muted-foreground" />
-        </div>
-
-        {/* Patients List */}
-        <div className="max-h-56 overflow-y-auto border rounded-md">
-          {isLoading ? (
-            <LoadingAnimation />
-          ) : (
-            <ul>
-              {filteredPatients.map((p) => (
-                <li
-                  key={p.id}
-                  className={`px-4 py-2 hover:bg-muted cursor-pointer ${
-                    selectedPatient?.id === p.id ? 'bg-muted/50' : ''
-                  }`}
-                  onClick={() => handlePatientSelect(p)}
-                >
-                  {p.name || `${p.firstName} ${p.lastName}`.trim()}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-
-        {/* Encounter Dropdown */}
-        {selectedPatient && (
+      <div className="space-y-5">
+        <PatientPicker patients={allPatients} selected={selectedPatient} onSelect={handlePatientSelect} loading={isLoading} />
+        {selectedPatient ? (
           <div>
-            <label className="block mb-1 text-sm font-medium">Select Encounter</label>
-            <Select
-              value={selectedEncounter?.id || ''}
-              onValueChange={(val) => {
-                const enc = patientEncounters.find((e) => e.id === val) || null;
-                setSelectedEncounter(enc);
-              }}
-            >
-              <SelectTrigger className="w-full max-w-xl">
-                <SelectValue placeholder="Choose encounter" />
-              </SelectTrigger>
-              <SelectContent className="w-[48rem] max-w-[48rem]">
-                {patientEncounters.length > 0 ? (
-                  patientEncounters
-                    .sort((a, b) => new Date(b.scheduledStart).getTime() - new Date(a.scheduledStart).getTime())
-                    .map((enc) => (
-                      <SelectItem key={enc.id} value={enc.id} className="max-w-full">
-                        <span className="truncate">
-                          {new Date(enc.scheduledStart).toLocaleDateString()} - {enc.reasonDisplayText || enc.reasonCode || 'Encounter'}
-                        </span>
-                      </SelectItem>
-                    ))
-                ) : (
-                  <div className="text-sm p-2 text-muted-foreground">No encounters</div>
-                )}
-              </SelectContent>
-            </Select>
+            <label htmlFor="form-visit" className="mb-1.5 block text-sm font-medium text-ink-2">Visit</label>
+            {visits.length ? (
+              <Select value={selectedEncounter?.id || ''} onValueChange={(id) => setSelectedEncounter(visits.find((e) => e.id === id) || null)}>
+                <SelectTrigger id="form-visit" className="h-11 w-full">
+                  <SelectValue placeholder="Choose a visit" />
+                </SelectTrigger>
+                <SelectContent className="max-w-[calc(100vw-2rem)]">
+                  {visits.map((enc) => (
+                    <SelectItem key={enc.id} value={enc.id} className="min-h-10">
+                      {formatDate(enc.scheduledStart)}, {encounterReason(enc)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : <p className="text-[0.9375rem] text-muted-foreground">No visits yet</p>}
           </div>
-        )}
-
-        {/* Continue Button */}
-        <div className="flex justify-end pt-2">
-          <Button
-            disabled={!selectedPatient || !selectedEncounter}
-            onClick={handleContinueToForm}
-          >
-            Continue
-          </Button>
-        </div>
+        ) : null}
       </div>
     );
   };
@@ -234,7 +157,7 @@ export default function FormCreationModal({
 
   const renderFormStep = () => {
     if (!selectedPatient || !selectedEncounter) {
-      return <p className="text-sm text-muted-foreground">Missing patient or encounter.</p>;
+      return <p className="text-sm text-muted-foreground">Choose a patient and a visit first.</p>;
     }
 
     // Use clean encounter data (excluding rich content fields)
@@ -246,7 +169,7 @@ export default function FormCreationModal({
     };
 
     return (
-      <div className="max-h-[70vh] overflow-y-auto w-full">
+      <>
         {formType === 'priorAuth' ? (
           <PriorAuthorizationForm
             patient={selectedPatient}
@@ -254,6 +177,7 @@ export default function FormCreationModal({
             diagnoses={diagnoses}
             onSave={async () => {}}
             onGeneratePDF={async () => {}}
+            actionsSlot={actionsSlot}
           />
         ) : (
           <ReferralForm
@@ -263,37 +187,41 @@ export default function FormCreationModal({
             labResults={labResults}
             onSave={async () => {}}
             onGeneratePDF={async () => {}}
+            actionsSlot={actionsSlot}
           />
         )}
-      </div>
+      </>
     );
   };
 
   /* -------------------- Render -------------------- */
-  const titleText = formType === 'priorAuth' ? 'Prior Authorization' : 'Referral';
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogTrigger asChild>{/* hidden */}</DialogTrigger>
-      <DialogContent className="min-w-[720px] max-w-3xl max-h-[calc(100vh-80px)] overflow-auto p-6">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            {titleText}
-          </DialogTitle>
+      {/* The body scrolls between a title and actions that stay */}
+      <DialogContent aria-describedby={undefined} className="flex max-w-[min(48rem,calc(100vw-1.5rem))] flex-col gap-0 overflow-hidden p-0 sm:min-w-0 sm:p-0">
+        <DialogHeader className="shrink-0 px-5 pb-4 pt-5 sm:px-7 sm:pt-6">
+          <DialogTitle>{formType === 'priorAuth' ? 'Prior authorization' : 'Referral'}</DialogTitle>
         </DialogHeader>
-        <div className="pt-4">
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-6 pt-1 sm:px-7">
           {step === 'select' ? renderSelectionStep() : renderFormStep()}
         </div>
-        {step === 'form' && (
-          <DialogFooter className="mt-4">
-            <Button variant="outline" onClick={() => setStep('select')} className="mr-auto">
-              <ArrowLeft className="h-4 w-4 mr-1" /> Back
-            </Button>
-            <Button variant="secondary" onClick={handleClose}>
-              Close
-            </Button>
-          </DialogFooter>
-        )}
+        <DialogFooter className="shrink-0 flex-row items-center justify-end gap-2 border-t border-hairline px-5 py-3 sm:px-7">
+          {step === 'form' ? (
+            <>
+              <Button variant="ghost" onClick={() => setStep('select')} className="-ml-3 mr-auto">
+                <ArrowLeft size={17} aria-hidden />Back
+              </Button>
+              <Button variant="outline" onClick={handleClose}>Close</Button>
+              <div ref={setActionsSlot} />
+            </>
+          ) : (
+            <>
+              <Button variant="ghost" onClick={handleClose}>Close</Button>
+              <Button disabled={!selectedPatient || !selectedEncounter} onClick={handleContinueToForm}>Continue</Button>
+            </>
+          )}
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
-} 
+}

@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { RichTextEditor, RichTextEditorRef } from '@/components/ui/rich-text-editor';
 import EditableSection, { 
   createFieldHistory, 
@@ -184,11 +183,8 @@ export default function SOAPNoteEditor({
         const history = sectionHistories[section.id];
         
         return (
-          <Card key={section.id} className="border-l-[3px] border-l-iris/50">
-            <CardHeader className="pb-3">
-              <CardTitle className="text-lg font-medium text-foreground">{section.title}</CardTitle>
-            </CardHeader>
-            <CardContent>
+          <section key={section.id}>
+            <h4 className="mb-1 text-[0.8125rem] font-semibold text-iris">{section.title}</h4>
               <EditableSection
                 isEditing={isEditing}
                 onEdit={() => handleEdit(section.id)}
@@ -206,29 +202,26 @@ export default function SOAPNoteEditor({
                   <RichTextEditor
                     content={history.present}
                     onContentChange={(content) => handleContentChange(section.id, content)}
-                    placeholder={`Enter ${section.title.toLowerCase()} information...`}
-                    minHeight="150px"
+                    placeholder={section.title}
+                    minHeight="120px"
                     showToolbar={true}
                   />
                 ) : (
-                  <div className="min-h-[60px]">
+                  <div className="min-h-[2.5rem] pr-11">
                     {section.content ? (
-                      <div 
-                        className="text-sm max-w-none text-foreground whitespace-pre-wrap"
+                      <div
+                        className="whitespace-pre-wrap text-[0.9375rem] leading-relaxed text-ink"
                         dangerouslySetInnerHTML={{ __html: section.content }}
                       />
                     ) : (
-                      <p className="text-sm text-muted-foreground/70">
-                        No {section.title.toLowerCase()} information recorded
-                      </p>
+                      <p className="text-sm text-muted-foreground">Nothing recorded</p>
                     )}
                   </div>
                 )}
               </EditableSection>
-            </CardContent>
-          </Card>
+          </section>
         );
       })}
     </div>
   );
-} 
+}

@@ -1,26 +1,20 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { ClinicalEngineProvider } from '@/contexts/ClinicalEngineContext';
 import ConsultationPanel from '@/components/modals/ConsultationPanel';
-import { Patient } from '@/lib/types';
+import { supabaseDataService } from '@/lib/supabaseDataService';
+import { clearConsultationDraft } from '@/lib/consultationDraftStore';
+import type { Patient } from '@/lib/types';
 
-// Mock fetch
-const mockFetch = vi.fn();
-global.fetch = mockFetch;
+// Render the portal in place
+vi.mock('react-dom', async () => ({
+  ...(await vi.importActual<typeof import('react-dom')>('react-dom')),
+  createPortal: (children: React.ReactNode) => children,
+}));
 
-// Mock createPortal to render in the same container
-vi.mock('react-dom', async () => {
-  const actual = await vi.importActual('react-dom');
-  return {
-    ...actual,
-    createPortal: (children: any) => children,
-  };
-});
-
-// Mock supabaseDataService encounter creation for integration tests
 vi.mock('@/lib/supabaseDataService', () => ({
   supabaseDataService: {
+    getPatientEncounters: vi.fn(() => []),
     createNewEncounter: vi.fn(async (patientId: string) => ({
       id: 'encounter-1',
       encounterIdentifier: 'encounter-1',
@@ -36,20 +30,13 @@ vi.mock('@/lib/supabaseDataService', () => ({
   },
 }));
 
-// Mock RichTextEditor and TranscriptView as accessible inputs for workflow testing
-vi.mock('@/components/ui/rich-text-editor', () => ({
-  RichTextEditor: React.forwardRef(({ content, onContentChange, placeholder }: any, _ref: any) => (
-    <input
-      placeholder={placeholder}
-      value={content || ''}
-      onChange={(e) => onContentChange?.(e.target.value)}
-    />
-  )),
+vi.mock('@/hooks/useRichContentEditor', () => ({
+  useRichContentEditor: () => ({ content: null, isLoading: false, saveContent: vi.fn() }),
 }));
 
-vi.mock('@/components/transcript/TranscriptView', () => ({
-  default: ({ transcript, emptyText }: any) => (
-    <div>{transcript || emptyText}</div>
+vi.mock('@/components/ui/rich-text-editor', () => ({
+  RichTextEditor: ({ content, onContentChange, placeholder }: { content: string; onContentChange: (v: string) => void; placeholder: string }) => (
+    <input placeholder={placeholder} value={content || ''} onChange={(e) => onContentChange(e.target.value)} />
   ),
 }));
 
@@ -94,235 +81,133 @@ const mockFinalDiagnosis = {
   clinicalTrialMatches: []
 };
 
-describe('Differential Diagnoses Workflow Integration', () => {
+const TRANSCRIPT = 'Patient complains of joint pain and morning stiffness';
+const NOTE = { subjective: 'Joint pain.', objective: 'Swollen hands.', assessment: 'Likely RA.', plan: 'Start methotrexate.' };
+
+const ok = (body: unknown) => ({ ok: true, json: async () => body });
+const failed = { ok: false, statusText: 'Internal Server Error', json: async () => ({}) };
+const mockFetch = vi.fn();
+/** Answers by address: the panel also asks for transcription and for alerts. */
+const answer = (routes: Record<string, () => unknown>) =>
+  mockFetch.mockImplementation(async (url: string) => (routes[url] ?? (() => failed))());
+
+const DIFFERENTIALS = '/api/clinical-engine/differential-diagnoses';
+const ENGINE = '/api/clinical-engine';
+
+async function writeNote(onClose = vi.fn()) {
+  render(<ConsultationPanel isOpen onClose={onClose} patient={mockPatient} />);
+  // There is no speech service here, so the visit opens on the page to type on
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Transcript' }, { timeout: 4000 }), { target: { value: TRANSCRIPT } });
+  fireEvent.click(screen.getByRole('button', { name: 'Write note' }));
+  await screen.findByRole('tab', { name: 'Summary' });
+}
+
+describe('a visit, from its transcript to the record', () => {
   beforeEach(() => {
-    mockFetch.mockClear();
+    vi.clearAllMocks();
+    mockFetch.mockReset();
+    vi.stubGlobal('fetch', mockFetch);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.stubGlobal('navigator', { ...navigator, mediaDevices: { getUserMedia: async () => ({ getTracks: () => [] }) } });
+    vi.stubGlobal('MediaRecorder', class { state = 'inactive'; });
+    for (const id of ['', '-encounter-1', '-booked']) clearConsultationDraft(`consultation-draft-patient-1${id}`);
   });
 
-  it('completes full differential diagnoses workflow', async () => {
-    // Mock differential diagnoses API call
-    mockFetch.mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({
-        differentialDiagnoses: mockDifferentialDiagnoses,
-      }),
-    });
+  it('writes the note, the diagnosis and what else it might be', async () => {
+    answer({ [DIFFERENTIALS]: () => ok({ differentialDiagnoses: mockDifferentialDiagnoses }), [ENGINE]: () => ok({ diagnosticResult: mockFinalDiagnosis, soapNote: NOTE }) });
+    await writeNote();
 
-    // Mock final diagnosis API call
-    mockFetch.mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({
-        diagnosticResult: mockFinalDiagnosis,
-      }),
-    });
-
-    const mockOnClose = vi.fn();
-    const mockOnConsultationCreated = vi.fn();
-
-    render(
-      <ClinicalEngineProvider>
-        <ConsultationPanel
-          isOpen={true}
-          onClose={mockOnClose}
-          patient={mockPatient}
-          onConsultationCreated={mockOnConsultationCreated}
-        />
-      </ClinicalEngineProvider>
-    );
-
-    // Wait for encounter creation and initial setup
-    await waitFor(() => {
-      expect(screen.getByText('New Consultation')).toBeInTheDocument();
-    });
-
-    // Add some transcript content
-    const transcriptArea = screen.getByPlaceholderText('Transcription will appear here...');
-    fireEvent.change(transcriptArea, {
-      target: { value: 'Patient complains of joint pain and morning stiffness' }
-    });
-
-    // Click Clinical Plan button
-    const clinicalPlanButton = screen.getByText('Clinical Plan');
-    fireEvent.click(clinicalPlanButton);
-
-    // Should show analyzing state
-    await waitFor(() => {
-      expect(screen.getByText('Analyzing...')).toBeInTheDocument();
-    });
-
-    // Should switch to differentials tab and show differential diagnoses
-    await waitFor(() => {
-      expect(screen.getByText('Differentials')).toBeInTheDocument();
-    }, { timeout: 5000 });
-
-    // Click on differentials tab to see the content
-    const differentialsTab = screen.getByText('Differentials');
-    fireEvent.click(differentialsTab);
-
-    // Should show differential diagnoses
-    await waitFor(() => {
-      expect(screen.getByText('#1 Rheumatoid Arthritis')).toBeInTheDocument();
-      expect(screen.getByText('#2 Osteoarthritis')).toBeInTheDocument();
-    });
-
-    // Should show likelihood indicators
-    expect(screen.getByText('High')).toBeInTheDocument();
+    expect(await screen.findByText('Joint pain.')).toBeInTheDocument();
+    expect(screen.getByText('Rheumatoid Arthritis')).toBeInTheDocument();
     expect(screen.getByText('85%')).toBeInTheDocument();
-    expect(screen.getByText('Medium')).toBeInTheDocument();
-    expect(screen.getByText('60%')).toBeInTheDocument();
+    expect(screen.getByText('Methotrexate 15mg weekly')).toBeInTheDocument();
 
-    // Should show ICD codes
-    expect(screen.getAllByText('M05.79').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText('M15.9').length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText('Osteoarthritis')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Less likely/ }));
+    const other = screen.getByText('Osteoarthritis').closest('li')!;
+    expect(within(other).getByText('60%')).toBeInTheDocument();
+    expect(within(other).getByText('M15.9')).toBeInTheDocument();
 
-    // Wait for final diagnosis processing to complete
-    await waitFor(() => {
-      expect(screen.getByText('Diagnosis')).toBeInTheDocument();
-    }, { timeout: 5000 });
-
-    // Click on diagnosis tab
-    const diagnosisTab = screen.getByText('Diagnosis');
-    fireEvent.click(diagnosisTab);
-
-    // Should show final diagnosis
-    await waitFor(() => {
-      expect(screen.getByDisplayValue('Rheumatoid Arthritis')).toBeInTheDocument();
-    });
-
-    // Verify API calls were made correctly
-    expect(mockFetch).toHaveBeenCalledWith('/api/clinical-engine/differential-diagnoses', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        patientId: 'patient-1',
-        encounterId: 'encounter-1',
-        transcript: 'Patient complains of joint pain and morning stiffness',
-      }),
-    });
-
-    expect(mockFetch).toHaveBeenCalledWith('/api/clinical-engine', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        patientId: 'patient-1',
-        encounterId: 'encounter-1',
-        transcript: 'Patient complains of joint pain and morning stiffness',
-      }),
-    });
+    const request = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ patientId: 'patient-1', encounterId: 'encounter-1', transcript: TRANSCRIPT }) };
+    expect(mockFetch).toHaveBeenCalledWith(DIFFERENTIALS, request);
+    expect(mockFetch).toHaveBeenCalledWith(ENGINE, request);
   });
 
-  it('handles API errors gracefully', async () => {
-    // Mock failed differential diagnoses API call
-    mockFetch.mockResolvedValueOnce({
-      ok: false,
-      statusText: 'Internal Server Error',
-    });
+  it('shows the differentials while the rest is still being written', async () => {
+    let finish = (_: unknown) => {};
+    answer({ [DIFFERENTIALS]: () => ok({ differentialDiagnoses: mockDifferentialDiagnoses }), [ENGINE]: () => new Promise((resolve) => { finish = resolve; }) });
+    await writeNote();
 
-    const mockOnClose = vi.fn();
-    const mockOnConsultationCreated = vi.fn();
+    expect(await screen.findByRole('button', { name: /Other possibilities/ })).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: 'Writing the note' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save visit' })).toBeDisabled();
 
-    render(
-      <ClinicalEngineProvider>
-        <ConsultationPanel
-          isOpen={true}
-          onClose={mockOnClose}
-          patient={mockPatient}
-          onConsultationCreated={mockOnConsultationCreated}
-        />
-      </ClinicalEngineProvider>
-    );
-
-    // Wait for setup
-    await waitFor(() => {
-      expect(screen.getByText('New Consultation')).toBeInTheDocument();
-    });
-
-    // Add transcript content
-    const transcriptArea = screen.getByPlaceholderText('Transcription will appear here...');
-    fireEvent.change(transcriptArea, {
-      target: { value: 'Test transcript content' }
-    });
-
-    // Click Clinical Plan button
-    const clinicalPlanButton = screen.getByText('Clinical Plan');
-    fireEvent.click(clinicalPlanButton);
-
-    // Should show error toast or message
-    await waitFor(() => {
-      // The exact error handling depends on implementation
-      // This test verifies the system doesn't crash on API errors
-      expect(screen.queryByText('Analyzing...')).not.toBeInTheDocument();
-    }, { timeout: 5000 });
+    finish(ok({ diagnosticResult: mockFinalDiagnosis }));
+    expect(await screen.findByText('Rheumatoid Arthritis')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save visit' })).toBeEnabled();
   });
 
-  it('shows progressive loading states', async () => {
-    let resolveDifferentials: (value: any) => void;
-    let resolveFinal: (value: any) => void;
+  it('can be tried again, or written by hand, when the engine fails', async () => {
+    answer({});
+    await writeNote();
+    expect(await screen.findByText('The note could not be written.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit note' })).toBeInTheDocument();
 
-    const differentialsPromise = new Promise((resolve) => {
-      resolveDifferentials = resolve;
-    });
-
-    const finalPromise = new Promise((resolve) => {
-      resolveFinal = resolve;
-    });
-
-    // Mock delayed responses
-    mockFetch
-      .mockReturnValueOnce(differentialsPromise)
-      .mockReturnValueOnce(finalPromise);
-
-    const mockOnClose = vi.fn();
-    const mockOnConsultationCreated = vi.fn();
-
-    render(
-      <ClinicalEngineProvider>
-        <ConsultationPanel
-          isOpen={true}
-          onClose={mockOnClose}
-          patient={mockPatient}
-          onConsultationCreated={mockOnConsultationCreated}
-        />
-      </ClinicalEngineProvider>
-    );
-
-    // Wait for setup
-    await waitFor(() => {
-      expect(screen.getByText('New Consultation')).toBeInTheDocument();
-    });
-
-    // Add transcript and start processing
-    const transcriptArea = screen.getByPlaceholderText('Transcription will appear here...');
-    fireEvent.change(transcriptArea, {
-      target: { value: 'Test transcript' }
-    });
-
-    const clinicalPlanButton = screen.getByText('Clinical Plan');
-    fireEvent.click(clinicalPlanButton);
-
-    // Should show analyzing state
-    await waitFor(() => {
-      expect(screen.getByText('Analyzing...')).toBeInTheDocument();
-    });
-
-    // Resolve differentials
-    resolveDifferentials!({
-      ok: true,
-      json: async () => ({ differentialDiagnoses: mockDifferentialDiagnoses }),
-    });
-
-    await waitFor(() => {
-      expect(screen.getByText('Differentials')).toBeInTheDocument();
-    });
-
-    // Resolve final diagnosis
-    resolveFinal!({
-      ok: true,
-      json: async () => ({ diagnosticResult: mockFinalDiagnosis }),
-    });
-
-    await waitFor(() => {
-      expect(screen.getByText('Diagnosis')).toBeInTheDocument();
-    });
+    answer({ [DIFFERENTIALS]: () => ok({}), [ENGINE]: () => ok({ diagnosticResult: mockFinalDiagnosis, soapNote: NOTE }) });
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Joint pain.')).toBeInTheDocument();
   });
-}); 
+
+  it('saves the note as edited', async () => {
+    answer({ [DIFFERENTIALS]: () => ok({}), [ENGINE]: () => ok({ diagnosticResult: mockFinalDiagnosis, soapNote: NOTE }) });
+    const onClose = vi.fn();
+    await writeNote(onClose);
+    await screen.findByText('Joint pain.');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit note' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Objective' }), { target: { value: 'Swollen wrists.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save visit' }));
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(supabaseDataService.updateEncounterTranscript).toHaveBeenCalledWith('patient-1', 'patient-1_encounter-1', TRANSCRIPT);
+    expect(supabaseDataService.savePrimaryDiagnosis).toHaveBeenCalledWith('patient-1', 'encounter-1', 'Rheumatoid Arthritis');
+    expect(supabaseDataService.updateEncounterSOAPNote).toHaveBeenCalledWith('patient-1', 'patient-1_encounter-1', expect.stringContaining('O: Swollen wrists.'));
+    expect(supabaseDataService.permanentlyDeleteEncounter).not.toHaveBeenCalled();
+  });
+
+  it('gives a draft back to its own visit, and to no other', () => {
+    answer({});
+    const visit = (id: string) => ({ id, encounterIdentifier: id, patientId: 'patient-1', scheduledStart: new Date().toISOString() }) as never;
+    const open = (id: string) => render(<ConsultationPanel isOpen onClose={vi.fn()} patient={mockPatient} selectedEncounter={visit(id)} />);
+    const first = open('booked');
+    fireEvent.click(screen.getByRole('button', { name: /edit/i }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Transcript' }), { target: { value: TRANSCRIPT } });
+    first.unmount();
+
+    const other = open('encounter-1');
+    expect(screen.queryByText(/joint pain/)).not.toBeInTheDocument();
+    other.unmount();
+    open('booked');
+    expect(screen.getAllByText(/joint pain/).length).toBeGreaterThan(0);
+  });
+
+  it('asks before discarding, and deletes only a visit it made', async () => {
+    answer({});
+    const onClose = vi.fn();
+    const { unmount } = render(<ConsultationPanel isOpen onClose={onClose} patient={mockPatient} />);
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Transcript' }, { timeout: 4000 }), { target: { value: TRANSCRIPT } });
+    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(supabaseDataService.permanentlyDeleteEncounter).toHaveBeenCalledWith('patient-1', 'encounter-1');
+    unmount();
+
+    vi.mocked(supabaseDataService.permanentlyDeleteEncounter).mockClear();
+    onClose.mockClear();
+    const booked = { id: 'booked', encounterIdentifier: 'booked', patientId: 'patient-1', scheduledStart: new Date().toISOString(), reasonDisplayText: 'Knee pain' };
+    render(<ConsultationPanel isOpen onClose={onClose} patient={mockPatient} selectedEncounter={booked as never} />);
+    expect(await screen.findByText('Knee pain')).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(supabaseDataService.permanentlyDeleteEncounter).not.toHaveBeenCalled();
+  });
+});

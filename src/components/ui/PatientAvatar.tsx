@@ -6,12 +6,11 @@ import { cn } from '@/lib/utils';
 // Initials on a soft tint chosen from the name, never a photo: the records are
 // synthetic, and a stock face would pretend otherwise.
 const TINTS = [
-  'bg-[hsl(245_71%_95%)] text-[hsl(245_55%_42%)]',
-  'bg-[hsl(148_35%_92%)] text-[hsl(151_55%_26%)]',
-  'bg-[hsl(38_83%_92%)] text-[hsl(34_88%_28%)]',
-  'bg-[hsl(205_60%_93%)] text-[hsl(205_65%_30%)]',
-  'bg-[hsl(330_55%_94%)] text-[hsl(330_50%_35%)]',
-  'bg-[hsl(20_70%_93%)] text-[hsl(15_60%_35%)]',
+  'bg-[hsl(158_38%_88%)] text-[hsl(161_54%_22%)]',
+  'bg-[hsl(200_30%_89%)] text-[hsl(205_40%_28%)]',
+  'bg-[hsl(38_60%_89%)] text-[hsl(34_70%_26%)]',
+  'bg-[hsl(12_50%_91%)] text-[hsl(10_50%_34%)]',
+  'bg-[hsl(90_25%_87%)] text-[hsl(95_35%_24%)]',
 ];
 
 function hash(s: string): number {

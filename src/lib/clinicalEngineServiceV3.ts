@@ -760,7 +760,7 @@ Generate a concise, professional Subjective section (2-4 sentences) that capture
    */
   private async generateObjectiveSection(transcript: string, patientData: any): Promise<string> {
     if (!transcript || transcript.trim().length < 10) {
-      return `Clinical examination performed as documented.`;
+      return `Not recorded.` // never an examination nobody described;
     }
 
     const prompt = `Extract and summarize the OBJECTIVE information from this clinical transcript. Focus ONLY on:
@@ -796,10 +796,10 @@ Generate a concise, professional Objective section (2-4 sentences) that captures
       });
 
       return response.choices[0]?.message?.content?.trim() || 
-        `Clinical examination performed with findings documented.`;
+        `Not recorded.`;
     } catch (error) {
       console.error('Error generating objective section:', error);
-      return `Clinical examination performed with findings documented.`;
+      return `Not recorded.`;
     }
   }
 

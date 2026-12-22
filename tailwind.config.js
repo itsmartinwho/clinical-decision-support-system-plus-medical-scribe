@@ -135,6 +135,7 @@ module.exports = {
         "card-dark": "var(--shadow-card)",
         "inner-glow": "none",
         float: "var(--shadow-float)",
+        lift: "var(--shadow-lift)",
       },
       backdropBlur: {
         none: '0',

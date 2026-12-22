@@ -16,7 +16,31 @@ export interface Patient {
   nextAppointment?: string;
   reason?: string; // Patient-level general reason
   alerts?: ComplexCaseAlert[];
+  // The curated summary. Absent for records that only have visits, diagnoses
+  // and treatments: the chart then derives it from those (lib/chartSummary).
+  problems?: Problem[];
+  medications?: Medication[];
+  /** Empty means asked and none known; absent means not recorded. */
+  allergies?: string[];
 }
+
+export interface Problem {
+  name: string;
+  code?: string;
+  since?: string;
+  note?: string;
+}
+
+export interface Medication {
+  name: string;
+  dose?: string;
+  since?: string;
+  isNew?: boolean;
+  /** Needs watching: anticoagulants, hypoglycaemics and the like. */
+  risk?: boolean;
+}
+
+export type AlertKind = 'interaction' | 'lab' | 'overdue' | 'history' | 'breathing';
 
 export interface Treatment {
   drug: string;
@@ -98,6 +122,9 @@ export interface ComplexCaseAlert {
   id: string;
   patientId: string;
   msg?: string;
+  /** A few words, when the record has them; msg is the sentence. */
+  title?: string;
+  kind?: AlertKind;
   date?: string;
   type?: "autoimmune" | "inflammatory" | "oncology";
   severity: "low" | "medium" | "high" | string;

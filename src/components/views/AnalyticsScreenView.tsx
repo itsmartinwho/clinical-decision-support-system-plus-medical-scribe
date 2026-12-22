@@ -1,139 +1,106 @@
 'use client';
 import React, { useMemo } from 'react';
+import Link from 'next/link';
+import { BellSimple, CalendarCheck, CalendarDots, Users } from '@phosphor-icons/react';
 import ContentSurface from '@/components/layout/ContentSurface';
 import PageHeader from '@/components/layout/PageHeader';
-import { Card, CardHeader, CardContent, CardTitle, CardDescription } from '@/components/ui/card';
-import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from '@/components/ui/table';
+import AlertKindIcon from '@/components/alerts/AlertKindIcon';
 import { supabaseDataService } from '@/lib/supabaseDataService';
-import { Users, Stethoscope, Clock, Warning as AlertTriangle } from '@phosphor-icons/react';
+import type { AlertKind } from '@/lib/types';
 
-interface AnalyticsEntry {
-  date: string;
-  consults: number;
-  timeSaved: number;
-  accuracyGain: number;
-  alertsAccepted: number;
-}
-
-const analyticsData: AnalyticsEntry[] = [
-  { date: 'Oct 18', consults: 14, timeSaved: 132, accuracyGain: 0.11, alertsAccepted: 9 },
-  { date: 'Oct 19', consults: 18, timeSaved: 162, accuracyGain: 0.14, alertsAccepted: 13 },
-  { date: 'Oct 20', consults: 20, timeSaved: 180, accuracyGain: 0.12, alertsAccepted: 15 },
-  { date: 'Oct 21', consults: 16, timeSaved: 144, accuracyGain: 0.10, alertsAccepted: 11 },
-  { date: 'Oct 22', consults: 21, timeSaved: 198, accuracyGain: 0.15, alertsAccepted: 17 },
-  { date: 'Oct 23', consults: 19, timeSaved: 171, accuracyGain: 0.13, alertsAccepted: 14 },
-  { date: 'Oct 24', consults: 12, timeSaved: 108, accuracyGain: 0.14, alertsAccepted: 10 },
+const KINDS: [AlertKind | undefined, string][] = [
+  ['interaction', 'Medication'], ['lab', 'Lab result'], ['overdue', 'Overdue'], ['history', 'History'], ['breathing', 'Breathing'], [undefined, 'Other'],
 ];
 
+const CARD = 'rounded-[var(--radius-lg)] bg-card shadow-card ring-1 ring-hairline/70';
+
+/** The last six months, oldest first, with the visits that started in each. */
+function byMonth(dates: string[], now = new Date()) {
+  return Array.from({ length: 6 }, (_, i) => {
+    const month = new Date(now.getFullYear(), now.getMonth() - 5 + i, 1);
+    const count = dates.filter((d) => {
+      const at = new Date(d);
+      return at.getFullYear() === month.getFullYear() && at.getMonth() === month.getMonth();
+    }).length;
+    return { key: month.toISOString(), short: month.toLocaleDateString('en-US', { month: 'short' }), long: month.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }), count };
+  });
+}
+
+/** Counts from the loaded records, and nothing else. */
 export default function AnalyticsScreenView() {
-  const cohortStats = useMemo(() => {
+  const stats = useMemo(() => {
     const patients = supabaseDataService.getAllPatients();
-    let encounters = 0;
-    let alerts = 0;
-    patients.forEach((p) => {
-      encounters += supabaseDataService.getPatientEncounters(p.id).length;
-      alerts += (p.alerts ?? []).length;
-    });
-    const totalMinutesSaved = analyticsData.reduce((sum, row) => sum + row.timeSaved, 0);
+    const past = supabaseDataService.getPastConsultations();
+    const alerts = patients.flatMap((p) => p.alerts ?? []);
     return {
-      patientCount: patients.length,
-      encounterCount: encounters,
-      alertCount: alerts,
-      totalMinutesSaved,
+      patients: patients.length,
+      past: past.length,
+      upcoming: supabaseDataService.getUpcomingConsultations().length,
+      alerts: alerts.length,
+      months: byMonth(past.map((v) => v.encounter.scheduledStart)),
+      kinds: KINDS.map(([kind, label]) => ({ kind, label, count: alerts.filter((a) => a.kind === kind).length })).filter((k) => k.count),
     };
   }, []);
 
+  const figures = [
+    { label: 'Patients', value: stats.patients, icon: Users, href: '/patients' },
+    { label: 'Past visits', value: stats.past, icon: CalendarCheck, href: '/' },
+    { label: 'Upcoming visits', value: stats.upcoming, icon: CalendarDots, href: '/' },
+    { label: 'Chart alerts', value: stats.alerts, icon: BellSimple, href: '/alerts' },
+  ];
+  const most = Math.max(1, ...stats.months.map((m) => m.count));
+  const inRange = stats.months.reduce((sum, m) => sum + m.count, 0);
+
   return (
-    <ContentSurface className="space-y-6">
-      <PageHeader
-        title="Clinical Operations & Usage"
-        meta="Panel summary from loaded patient records and consultation efficiency benchmarks."
-      />
+    <ContentSurface>
+      <div>
+        <PageHeader title="Analytics" />
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card>
-          <CardContent className="p-5 flex items-center gap-4">
-            <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-iris-soft text-iris ring-1 ring-iris-line">
-              <Users className="h-5 w-5" />
-            </span>
-            <div>
-              <p className="label-caps">Active Patients</p>
-              <p className="font-display text-3xl text-ink tabular-nums">{cohortStats.patientCount}</p>
-            </div>
-          </CardContent>
-        </Card>
+        <ul className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {figures.map(({ label, value, icon: Icon, href }) => (
+            <li key={label}>
+              <Link href={href} className={`${CARD} block p-5 transition-shadow hover:shadow-float`}>
+                <span className="flex items-center gap-2 text-[0.8125rem] text-muted-foreground">
+                  <Icon size={16} className="text-iris" aria-hidden /> {label}
+                </span>
+                <span className="mt-2 block font-display text-[2.75rem] font-light leading-none tabular-nums text-ink">{value}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
 
-        <Card>
-          <CardContent className="p-5 flex items-center gap-4">
-            <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-ok-soft text-ok ring-1 ring-ok-line">
-              <Stethoscope className="h-5 w-5" />
-            </span>
-            <div>
-              <p className="label-caps">Recorded Encounters</p>
-              <p className="font-display text-3xl text-ink tabular-nums">{cohortStats.encounterCount}</p>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="p-5 flex items-center gap-4">
-            <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-flag-soft text-flag ring-1 ring-flag-line">
-              <AlertTriangle className="h-5 w-5" />
-            </span>
-            <div>
-              <p className="label-caps">Complex Case Flags</p>
-              <p className="font-display text-3xl text-ink tabular-nums">{cohortStats.alertCount}</p>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="p-5 flex items-center gap-4">
-            <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-well text-ink ring-1 ring-hairline">
-              <Clock className="h-5 w-5" />
-            </span>
-            <div>
-              <p className="label-caps">Documentation Saved (7d)</p>
-              <p className="font-display text-3xl text-ink tabular-nums">{cohortStats.totalMinutesSaved}m</p>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Daily Consultation &amp; Scribe Benchmarks</CardTitle>
-          <CardDescription>
-            Documentation time saved and diagnostic recall concordance across recent clinic days.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Date</TableHead>
-                  <TableHead className="text-right">Consults</TableHead>
-                  <TableHead className="text-right">Alerts Accepted</TableHead>
-                  <TableHead className="text-right">Minutes Saved</TableHead>
-                  <TableHead className="text-right">Diagnostic Concordance Lift</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody className="tabular-nums">
-                {analyticsData.map((d) => (
-                  <TableRow key={d.date}>
-                    <TableCell className="font-medium text-ink">{d.date}</TableCell>
-                    <TableCell className="text-right">{d.consults}</TableCell>
-                    <TableCell className="text-right">{d.alertsAccepted}</TableCell>
-                    <TableCell className="text-right">{d.timeSaved} min</TableCell>
-                    <TableCell className="text-right text-ok font-medium">+{(d.accuracyGain * 100).toFixed(0)}%</TableCell>
-                  </TableRow>
+        <div className="mt-3 grid gap-3 lg:grid-cols-[3fr_2fr]">
+          <section className={`${CARD} p-5`}>
+            <h2 className="text-[1.0625rem] font-semibold text-ink">Visits, last six months</h2>
+            {inRange ? (
+              <ol className="mt-4 grid h-44 grid-cols-6 items-end gap-3">
+                {stats.months.map((m) => (
+                  <li key={m.key} title={`${m.long}: ${m.count}`} className="flex h-full flex-col items-center justify-end gap-1.5">
+                    <span className="text-[0.8125rem] tabular-nums text-ink-2">{m.count}</span>
+                    <span className="w-full max-w-10 rounded-t-md bg-iris/80" style={{ height: `${(m.count / most) * 70}%`, minHeight: m.count ? 4 : 1 }} aria-hidden />
+                    <span className="text-xs text-muted-foreground">{m.short}</span>
+                  </li>
                 ))}
-              </TableBody>
-            </Table>
-          </div>
-        </CardContent>
-      </Card>
+              </ol>
+            ) : <p className="mt-3 text-sm text-muted-foreground">No visits in this period</p>}
+          </section>
+
+          <section className={`${CARD} p-5`}>
+            <h2 className="text-[1.0625rem] font-semibold text-ink">Chart alerts by kind</h2>
+            {stats.kinds.length ? (
+              <ul className="mt-3 divide-y divide-hairline">
+                {stats.kinds.map((k) => (
+                  <li key={k.label} className="flex min-h-11 items-center gap-3">
+                    <AlertKindIcon kind={k.kind} tone="info" size="sm" />
+                    <span className="flex-1 text-sm text-ink">{k.label}</span>
+                    <span className="text-sm font-semibold tabular-nums text-ink">{k.count}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="mt-3 text-sm text-muted-foreground">No alerts</p>}
+          </section>
+        </div>
+      </div>
     </ContentSurface>
   );
 }

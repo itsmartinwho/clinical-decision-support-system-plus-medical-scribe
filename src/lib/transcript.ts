@@ -27,7 +27,7 @@ const SPEAKER_LINE = new RegExp(
   '(' +
     'speaker\\s*\\d+' +
     '|(?:dr\\.?|doctor|doctora)\\s+[A-ZÁÉÍÓÚÑ][\\w\'’.-]*(?:\\s+[A-ZÁÉÍÓÚÑ][\\w\'’.-]*)?' +
-    '|(?:clinician|physician|provider|resident|nurse|patient|paciente|m[ée]dico|attending|interpreter)(?:\\s*\\([^)]*\\))?' +
+    '|(?:doctor|doctora|dr\\.?|clinician|physician|provider|resident|nurse|patient|paciente|m[ée]dico|attending|interpreter)(?:\\s*\\([^)]*\\))?' +
     '|[A-ZÁÉÍÓÚÑ][\\w\'’.-]+(?:\\s+[A-ZÁÉÍÓÚÑ][\\w\'’.-]+)?\\s*\\((?:dr\\.?|doctor|clinician|patient|nurse|resident)[^)]*\\)' +
   ')\\s*:\\s*(.*)$',
   'i',
@@ -144,11 +144,13 @@ const MEDICATIONS = [
   'cytarabine', 'mercaptopurine', 'methotrexate', 'vitamin k', 'phytonadione', 'vitamin d', 'calcium',
   'citarabina', 'paracetamol', 'ibuprofeno',
 ];
-const HIGH_RISK = [
-  'warfarin', 'apixaban', 'rivaroxaban', 'dabigatran', 'heparin', 'enoxaparin', 'clopidogrel',
-  'bleeding', 'nosebleed', 'bruising', 'bruises', 'hemoptysis', 'melena', 'hematochezia', 'syncope', 'fainted',
+/** Drugs that thin the blood: worth a flag whenever they come up. */
+const HIGH_RISK_DRUGS = ['warfarin', 'apixaban', 'rivaroxaban', 'dabigatran', 'heparin', 'enoxaparin', 'clopidogrel'];
+const RED_FLAGS = [
+  'bleeding', 'nosebleed', 'bruising', 'bruises', 'bruise', 'hemoptysis', 'melena', 'hematochezia', 'syncope', 'fainted',
   'chest pain', 'shortness of breath', 'suicidal', 'anaphylaxis', 'sangrado', 'moretones', 'fiebre > 38',
 ];
+const HIGH_RISK = [...HIGH_RISK_DRUGS, ...RED_FLAGS];
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const MEASURE = /\b\d{2,3}\/\d{2,3}\b|\b\d+(?:[.,]\d+)?\s?(?:°\s?[CF]|mg\/dL|mmol\/L|mmHg|mg|mcg|µg|g|mL|ml|L|units?|IU|bpm|\/min|%|kg|cm|lb|lbs|hours?|days?|weeks?|months?)(?![\w/])/gi;
@@ -187,4 +189,64 @@ export function highlightClinical(text: string, opts: { terms?: string[]; flags?
   }
   if (pos < text.length) spans.push({ kind: 'text', text: text.slice(pos) });
   return spans;
+}
+
+// ---------------------------------------------------------------------------
+// What has come up so far: the medications named and the red-flag symptoms the
+// patient has, read with the same lexicons. A question alone says nothing, and
+// "no chest pain" is not chest pain.
+// ---------------------------------------------------------------------------
+export interface HeardTerm { id: string; text: string }
+export interface Heard { medications: HeardTerm[]; redFlags: HeardTerm[] }
+
+/** Words that mean the same thing are listed once. */
+const SAME_AS: Record<string, string> = {
+  bruises: 'bruising', bruise: 'bruising', moretones: 'bruising', sangrado: 'bleeding', fainted: 'fainting',
+  citarabina: 'cytarabine', ibuprofeno: 'ibuprofen', phytonadione: 'vitamin K', 'vitamin k': 'vitamin K', 'vitamin d': 'vitamin D',
+};
+const SAYS_NO = /^(?:no|nope|nah|none|never|not|negative|ninguno|ninguna|nunca)\b/i;
+const SAYS_YES = /^(?:yes|yeah|yep|yup|i do|i am|i have|a little|a bit|some|sometimes|s[ií]|un poco)(?![a-záéíóúñ])/i;
+// "No chest pain", "denies bleeding and bruising", "haven't had any bleeding".
+// A symptom hidden by mistake is worse than one shown by mistake, so only plain
+// negations count, and they stop at a "but" or, short of "denies", at an "and".
+const NEGATED = new RegExp(
+  "\\b(?:denies|denied|negative for|niega)\\b(?:(?!\\b(?:but|except|although|pero)\\b)[^.;:!?])*$" +
+  "|\\b(?:no(?!,)|without|sin|(?:haven't|hasn't|hadn't|didn't|don't|doesn't|not|never)\\s+(?:had|have|having|noticed|seen|got|any))\\b" +
+  '(?:(?!\\b(?:but|and|except|although|though|just|only|pero|y)\\b)[^.;:!?])*$',
+  'i',
+);
+
+export function heardInTranscript(input: string | null | undefined): Heard {
+  const turns = parseTranscript(input);
+  const found = { medications: new Map<string, HeardTerm>(), redFlags: new Map<string, HeardTerm>() };
+
+  const scan = (kind: keyof typeof found, words: string[]) => {
+    const re = new RegExp(`\\b(?:${[...new Set(words)].map(escapeRe).sort((a, b) => b.length - a.length).join('|')})s?(?!\\w)`, 'gi');
+    turns.forEach((turn, i) => {
+      const sentences: string[] = turn.text.match(/[^.!?\n]+[.!?]*/g) ?? [];
+      sentences.forEach((sentence, n) => {
+        for (const m of sentence.matchAll(re)) {
+          if (sentence.trimEnd().endsWith('?')) {
+            // The answer is the next turn, or the next sentence where nobody is named
+            const answer = (turns.length > 1 ? turns[i + 1]?.text : sentences[n + 1])?.trim() ?? '';
+            if (!answer || SAYS_NO.test(answer)) continue;
+            if (kind === 'redFlags' && !SAYS_YES.test(answer)) continue;
+          } else if (kind === 'redFlags' && NEGATED.test(sentence.slice(0, m.index).replace(/’/g, "'"))) continue;
+          const raw = m[0].toLowerCase();
+          const word = words.includes(raw) ? raw : raw.replace(/s$/, '');
+          const text = SAME_AS[word] ?? word;
+          if (!found[kind].has(text)) found[kind].set(text, { id: text, text: text[0].toUpperCase() + text.slice(1) });
+        }
+      });
+    });
+  };
+  scan('medications', [...HIGH_RISK_DRUGS, ...MEDICATIONS]);
+  scan('redFlags', RED_FLAGS);
+  return { medications: [...found.medications.values()], redFlags: [...found.redFlags.values()] };
+}
+
+/** The clinical words of the lexicons that appear in a text, in lower case. */
+export function clinicalTermsIn(text: string): string[] {
+  const lower = text.toLowerCase();
+  return [...new Set([...HIGH_RISK, ...MEDICATIONS])].filter((t) => new RegExp(`\\b${escapeRe(t)}`).test(lower));
 }

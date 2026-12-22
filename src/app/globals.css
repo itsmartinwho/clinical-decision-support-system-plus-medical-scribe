@@ -372,3 +372,13 @@
 .intro-dialog > button.absolute:hover {
   opacity: 1;
 }
+
+/* The reasoning map draws itself from left to right, once. */
+@keyframes evidence-wipe {
+  from { clip-path: inset(-20px 100% -20px 0); }
+  to { clip-path: inset(-20px -2% -20px 0); }
+}
+.evidence-wipe { animation: evidence-wipe 1.3s 100ms cubic-bezier(0.45, 0.05, 0.25, 1) both; }
+@media (prefers-reduced-motion: reduce) {
+  .evidence-wipe { animation: none; }
+}

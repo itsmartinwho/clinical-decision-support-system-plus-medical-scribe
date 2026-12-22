@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect } from 'react';
 import { getSupabaseClient } from '@/lib/supabaseClient';
+import { isSampleEncounter } from '@/lib/demo/sample';
 import { RichContent } from '@/lib/types';
 
 interface UseRichContentEditorProps {
@@ -26,6 +27,10 @@ export const useRichContentEditor = ({
   onError
 }: UseRichContentEditorProps): UseRichContentEditorReturn => {
   const [content, setContent] = useState<RichContent | null>(initialContent || null);
+  // Content belongs to one visit: a sample visit has none until it is written.
+  useEffect(() => {
+    if (isSampleEncounter(encounterId) && !initialContent) setContent(null);
+  }, [encounterId, initialContent]);
   const [isLoading, setIsLoading] = useState(Boolean(encounterId) && !initialContent);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<Error | null>(null);
@@ -34,7 +39,7 @@ export const useRichContentEditor = ({
 
   // Load initial content if needed. If no encounterId (demo mode), ensure we are not stuck in loading state.
   useEffect(() => {
-    if (!encounterId) {
+    if (!encounterId || isSampleEncounter(encounterId)) {
       // No database source → immediately mark as not loading
       setIsLoading(false);
       return;
@@ -78,6 +83,12 @@ export const useRichContentEditor = ({
         ...newContent,
         updated_at: new Date().toISOString()
       };
+
+      // Sample visits keep their edits here, and never write them.
+      if (isSampleEncounter(encounterId)) {
+        setContent(updatedContent);
+        return;
+      }
 
       const { error: dbError } = await supabase
         .from('encounters')
